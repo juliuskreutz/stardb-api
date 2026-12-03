@@ -22,99 +22,101 @@ const DATA_DIR: &str = "ZenlessData";
 
 #[derive(serde::Deserialize)]
 struct AchieveSecondClass {
-    #[serde(rename = "DBAMKKGGNIG")]
+    #[serde(rename = "EABAOECHAMF")]
     id: i32,
-    #[serde(rename = "OPIGNFKOCNH")]
+    #[serde(rename = "CIPBJFFANCB")]
     name: String,
-    #[serde(rename = "AMFKKBMPLEO")]
+    #[serde(rename = "JHHKEMMPGOD")]
     priority: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct Achievement {
-    #[serde(rename = "JGKGGKEGMJO")]
+    #[serde(rename = "OOBIDKOBEBE")]
     id: i32,
-    #[serde(rename = "BLLGHMGFLAD")]
+    #[serde(rename = "EHLEJLALJLM")]
     series: i32,
-    #[serde(rename = "CIOOLEGLFAF")]
+    #[serde(rename = "JLFFAJGPIOL")]
     name: String,
-    #[serde(rename = "BDEAIGIJDEE")]
+    #[serde(rename = "DPIBMKHIMHH")]
     description: String,
-    #[serde(rename = "MCALIALDGFI")]
+    #[serde(rename = "NIIGOJMFCPC")]
     reward: i32,
-    #[serde(rename = "AJOCCLHKIAL")]
+    #[serde(rename = "IADPIOLGIPB")]
     hidden: i32,
-    #[serde(rename = "KEHDDMDHFCL")]
+    #[serde(rename = "CMMHDPNHJKN")]
     priority: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct ArcadeAchievementGroup {
-    #[serde(rename = "PFOAJKNPCHL")]
+    #[serde(rename = "HIEFBLJIGBM")]
     id: i32,
-    #[serde(rename = "JJNICOECBLD")]
+    #[serde(rename = "GJPJAAKCHFO")]
     name: String,
 }
 
 #[derive(serde::Deserialize)]
 struct ArcadeAchievement {
-    #[serde(rename = "JPIOHHEAJHM")]
+    #[serde(rename = "OMCHKCFLFFB")]
     id: i32,
-    #[serde(rename = "CIOOLEGLFAF")]
+    #[serde(rename = "JLFFAJGPIOL")]
     name: String,
-    #[serde(rename = "AMHNPAENDIJ")]
+    #[serde(rename = "BKGMHLABGOE")]
     description: String,
-    #[serde(rename = "AEPFKEGABFM")]
+    #[serde(rename = "HJDGJPDPJOL")]
     series: i32,
-    #[serde(rename = "MIBLAOBNIHP")]
+    #[serde(rename = "MEDGBLLAJBO")]
     reward: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct Rewards {
-    #[serde(rename = "MIBLAOBNIHP")]
+    #[serde(rename = "MEDGBLLAJBO")]
     id: i32,
-    #[serde(rename = "GEHJCMHJKNA")]
+    #[serde(rename = "KOLEMNGIKMB")]
     rewards: Vec<Reward>,
 }
 
 #[derive(serde::Deserialize)]
 struct Reward {
-    #[serde(rename = "HJOEBMMFOMB")]
+    #[serde(rename = "ONMFNOKEPCO")]
     id: i32,
-    #[serde(rename = "FOOIKNNLFDF")]
+    #[serde(rename = "IADDGMBNLAP")]
     amount: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct Item {
-    #[serde(rename = "PFOAJKNPCHL")]
+    #[serde(rename = "HIEFBLJIGBM")]
     id: i32,
-    #[serde(rename = "HAKHHHCAENA")]
+    #[serde(rename = "NGPODGLHJCJ")]
     name: String,
-    #[serde(rename = "CECLEKPMEJB")]
+    #[serde(rename = "DJKHHFLNAPM")]
     rarity: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct Avatar {
-    #[serde(rename = "PFOAJKNPCHL")]
+    #[serde(rename = "HIEFBLJIGBM")]
     id: i32,
-    #[serde(rename = "HAKHHHCAENA")]
+    #[serde(rename = "NGPODGLHJCJ")]
     name: String,
 }
 
 #[derive(serde::Deserialize)]
 struct Weapon {
-    #[serde(rename = "HJOEBMMFOMB")]
+    #[serde(rename = "ONMFNOKEPCO")]
     id: i32,
 }
 
 #[derive(serde::Deserialize)]
 struct Buddy {
-    #[serde(rename = "PFOAJKNPCHL")]
+    #[serde(rename = "HIEFBLJIGBM")]
     id: i32,
 }
+
+
 
 struct Configs {
     achievement_second_class: HashMap<String, Vec<AchieveSecondClass>>,
