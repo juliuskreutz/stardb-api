@@ -345,6 +345,11 @@ const ZZZ_STANDARD_CHARACTERS: &[i32] = &[
     1141, // Lycaon
     1181, // Grace
     1211, // Rina
+    // Former limited characters stay featured (wins) on their own banners and
+    // become off-banner results (losses) once they join the permanent pool.
+    1071, // Caesar (July 2026)
+    1221, // Tsukishiro Yanagi (July 2026)
+    1241, // Zhu Yuan (July 2026)
 ];
 const ZZZ_STANDARD_W_ENGINES: &[i32] = &[
     14102, // Steel Cushion
@@ -353,6 +358,10 @@ const ZZZ_STANDARD_W_ENGINES: &[i32] = &[
     14114, // The Restrained
     14118, // Fusion Compiler
     14121, // Weeping Cradle
+    // Signature W-Engines of the characters that joined the permanent pool.
+    14107, // Tusks of Fury (Caesar, July 2026)
+    14122, // Timeweaver (Tsukishiro Yanagi, July 2026)
+    14124, // Riot Suppressor Mark VI (Zhu Yuan, July 2026)
 ];
 
 #[cfg(test)]
