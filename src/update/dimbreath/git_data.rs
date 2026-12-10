@@ -41,9 +41,15 @@ pub async fn sync_data_repo(data_root: &str, repo_url: &str, data_dir: &str) -> 
         git_output(&["remote", "set-url", "origin", &remote_url], &data_path).await?;
     }
 
-    let output = git_output(&["pull"], &data_path).await?;
-    if !output.contains("Already up to date.") {
+    // Fetch only the latest commit instead of `git pull`, which keeps every new commit and
+    // grows `.git` with each update; prune the replaced history only when HEAD moved.
+    let before = checkout_head(&data_path).await?;
+    git_output(&["fetch", "--depth", "1", "origin"], &data_path).await?;
+    git_output(&["reset", "--hard", "origin/HEAD"], &data_path).await?;
+    if checkout_head(&data_path).await? != before {
         changed = true;
+        git_output(&["reflog", "expire", "--expire=now", "--all"], &data_path).await?;
+        git_output(&["gc", "--prune=now"], &data_path).await?;
     }
 
     Ok(changed)
