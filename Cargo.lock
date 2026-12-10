@@ -3786,6 +3786,7 @@ dependencies = [
  "dotenv",
  "ed25519-dalek",
  "envy",
+ "flate2",
  "futures",
  "image",
  "lazy_static",

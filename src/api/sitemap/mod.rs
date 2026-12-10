@@ -1,10 +1,16 @@
-use std::time::{Duration, Instant};
+use std::{
+    io::Write as _,
+    time::{Duration, Instant},
+};
 
 use actix_web::{
     get,
+    http::header::ContentEncoding,
+    mime,
     rt::{self, Runtime},
     web, Responder,
 };
+use flate2::{write::GzEncoder, Compression};
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
@@ -133,9 +139,22 @@ pub fn cache(pool: PgPool) {
     });
 }
 
-fn write_urls(count: usize, urls: Vec<Url>) -> anyhow::Result<()> {
-    let file_name = format!("sitemaps/{count}.xml");
+/// Gzip `xml` into `sitemaps/{name}.xml.gz` via a temporary file, so readers never see a
+/// partial sitemap. The handler serves it as-is with `Content-Encoding: gzip`.
+fn write_gz(name: &str, xml: &str) -> anyhow::Result<()> {
+    let path = format!("sitemaps/{name}.xml.gz");
+    let temporary = format!("{path}.tmp");
 
+    let mut encoder = GzEncoder::new(std::fs::File::create(&temporary)?, Compression::default());
+    encoder.write_all(xml.as_bytes())?;
+    encoder.finish()?;
+
+    std::fs::rename(temporary, path)?;
+
+    Ok(())
+}
+
+fn write_urls(count: usize, urls: Vec<Url>) -> anyhow::Result<()> {
     let mut writer = r#"<?xml version="1.0" encoding="UTF-8"?>"#.to_string();
 
     let urlset = Urlset {
@@ -146,14 +165,10 @@ fn write_urls(count: usize, urls: Vec<Url>) -> anyhow::Result<()> {
 
     quick_xml::se::to_writer(&mut writer, &urlset)?;
 
-    std::fs::write(file_name, writer)?;
-
-    Ok(())
+    write_gz(&count.to_string(), &writer)
 }
 
 fn write_sitemap_index(count: usize) -> anyhow::Result<()> {
-    let file_name = "sitemaps/index.xml";
-
     let mut writer = r#"<?xml version="1.0" encoding="UTF-8"?>"#.to_string();
 
     let mut sitemap = Vec::new();
@@ -171,9 +186,7 @@ fn write_sitemap_index(count: usize) -> anyhow::Result<()> {
 
     quick_xml::se::to_writer(&mut writer, &sitemap_index)?;
 
-    std::fs::write(file_name, writer)?;
-
-    Ok(())
+    write_gz("index", &writer)
 }
 
 async fn update(pool: PgPool) -> anyhow::Result<()> {
@@ -450,7 +463,14 @@ async fn update(pool: PgPool) -> anyhow::Result<()> {
 )]
 #[get("/api/sitemaps/{path}")]
 async fn sitemaps(path: web::Path<String>) -> ApiResult<impl Responder> {
-    Ok(actix_files::NamedFile::open(format!(
-        "sitemaps/{path}.xml"
-    ))?)
+    // Pre-gzipped on disk: declaring the encoding passes the bytes through untouched (the
+    // Compress middleware skips encoded responses) and clients decompress transparently.
+    // Content-Disposition is dropped because NamedFile derives it from the `.gz` name, which
+    // would mark the sitemap as a download.
+    Ok(
+        actix_files::NamedFile::open(format!("sitemaps/{path}.xml.gz"))?
+            .set_content_type(mime::TEXT_XML)
+            .set_content_encoding(ContentEncoding::Gzip)
+            .disable_content_disposition(),
+    )
 }

@@ -21,6 +21,7 @@ csv = "1.4.0"
 dotenv = "0.15.0"
 ed25519-dalek = { version = "3.0.0", features = ["pem", "rand_core"] }
 envy = "0.4.2"
+flate2 = "1.1.10"
 futures = "0.3.34"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 lazy_static = "1.5.0"
