@@ -137,10 +137,22 @@ pub async fn apply(
         .execute(&mut *conn)
         .await?;
     }
-    sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table} u USING {catalog} a WHERE u.username = $1 AND u.id = a.id AND a.\"set\" IN (SELECT \"set\" FROM {catalog} WHERE id = ANY($2)) AND NOT (u.id = ANY($2))")))
-        .bind(username).bind(&selected).execute(&mut *conn).await?;
-    sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}(username, id) SELECT $1, UNNEST($2::int[]) ON CONFLICT(username, id) DO NOTHING")))
-        .bind(username).bind(&selected).execute(&mut *conn).await?;
+    match list {
+        // Completed lists are one sorted int[] per user: evict the other members of the
+        // selected IDs' sets and merge the selection in a single upsert.
+        List::Completed => {
+            if !selected.is_empty() {
+                sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table} AS t (username, ids) VALUES ($1, ARRAY(SELECT DISTINCT unnest($2::int[]) ORDER BY 1)) ON CONFLICT (username) DO UPDATE SET ids = ARRAY(SELECT u.id FROM unnest(t.ids) AS u(id) WHERE NOT EXISTS (SELECT FROM {catalog} a WHERE a.id = u.id AND a.\"set\" IN (SELECT \"set\" FROM {catalog} WHERE id = ANY(EXCLUDED.ids))) UNION SELECT unnest(EXCLUDED.ids) ORDER BY 1)")))
+                    .bind(username).bind(&selected).execute(&mut *conn).await?;
+            }
+        }
+        List::Favorites => {
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table} u USING {catalog} a WHERE u.username = $1 AND u.id = a.id AND a.\"set\" IN (SELECT \"set\" FROM {catalog} WHERE id = ANY($2)) AND NOT (u.id = ANY($2))")))
+                .bind(username).bind(&selected).execute(&mut *conn).await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table}(username, id) SELECT $1, UNNEST($2::int[]) ON CONFLICT(username, id) DO NOTHING")))
+                .bind(username).bind(&selected).execute(&mut *conn).await?;
+        }
+    }
     Ok(())
 }
 
@@ -167,9 +179,11 @@ pub async fn delete_all(
 ) -> Result<()> {
     // Only closed game/list enums supply identifiers; request data remains bound.
     let table = format!("{}users_achievements_{}", game.prefix(), list.suffix());
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM {table} WHERE username = $1 AND id = ANY($2)"
-    )))
+    let sql = match list {
+        List::Completed => format!("UPDATE {table} SET ids = ARRAY(SELECT unnest(ids) EXCEPT SELECT unnest($2::int[]) ORDER BY 1) WHERE username = $1 AND ids && $2::int[]"),
+        List::Favorites => format!("DELETE FROM {table} WHERE username = $1 AND id = ANY($2)"),
+    };
+    sqlx::query(sqlx::AssertSqlSafe(sql))
     .bind(username)
     .bind(ids)
     .execute(pool)
@@ -244,16 +258,19 @@ mod database_tests {
             .execute(&mut conn)
             .await
             .unwrap();
-            for list in [List::Completed, List::Favorites] {
-                let table = format!("{}users_achievements_{}", game.prefix(), list.suffix());
-                sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMP TABLE {table}(username text REFERENCES users, id int REFERENCES {catalog}, PRIMARY KEY(username,id))"))).execute(&mut conn).await.unwrap();
-            }
+            let prefix = game.prefix();
+            sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMP TABLE {prefix}users_achievements_completed(username text PRIMARY KEY REFERENCES users, ids int[] NOT NULL)"))).execute(&mut conn).await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(format!("CREATE TEMP TABLE {prefix}users_achievements_favorites(username text REFERENCES users, id int REFERENCES {catalog}, PRIMARY KEY(username,id))"))).execute(&mut conn).await.unwrap();
         }
         conn
     }
     async fn ids(game: Game, list: List, conn: &mut PgConnection) -> Vec<i32> {
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT id FROM {}users_achievements_{} ORDER BY id",
+            "SELECT id FROM (SELECT {} AS id FROM {}users_achievements_{}) l ORDER BY id",
+            match list {
+                List::Completed => "unnest(ids)",
+                List::Favorites => "id",
+            },
             game.prefix(),
             list.suffix()
         )))

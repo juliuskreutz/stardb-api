@@ -1,21 +1,39 @@
+-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do
+-- one index lookup per pull; materialized catalogs are hash joined instead.
+WITH character_info AS MATERIALIZED (
+        SELECT
+            gi_characters.id,
+            gi_characters.rarity,
+            gi_characters_text.name
+        FROM
+            gi_characters
+            LEFT JOIN gi_characters_text ON gi_characters_text.id = gi_characters.id
+                AND gi_characters_text.language = $2
+),
+weapon_info AS MATERIALIZED (
+        SELECT
+            gi_weapons.id,
+            gi_weapons.rarity,
+            gi_weapons_text.name
+        FROM
+            gi_weapons
+            LEFT JOIN gi_weapons_text ON gi_weapons_text.id = gi_weapons.id
+                AND gi_weapons_text.language = $2
+)
 SELECT
-    gi_wishes_beginner.id,
-    gi_wishes_beginner.character,
-    gi_wishes_beginner.weapon,
-    gi_wishes_beginner.timestamp,
-    gi_wishes_beginner.official,
-    COALESCE(gi_characters_text.name, gi_weapons_text.name) AS name,
-    COALESCE(gi_characters.rarity, gi_weapons.rarity) AS rarity
+    p.id AS "id!",
+    p.character,
+    p.weapon,
+    p.timestamp AS "timestamp!",
+    p.official AS "official!",
+    COALESCE(character_info.name, weapon_info.name) AS name,
+    COALESCE(character_info.rarity, weapon_info.rarity) AS rarity
 FROM
-    gi_wishes_beginner
-    LEFT JOIN gi_characters ON gi_characters.id = character
-    LEFT JOIN gi_weapons ON gi_weapons.id = weapon
-    LEFT JOIN gi_characters_text ON gi_characters_text.id = character
-        AND gi_characters_text.language = $2
-    LEFT JOIN gi_weapons_text ON gi_weapons_text.id = weapon
-        AND gi_weapons_text.language = $2
+    gi_wishes_beginner AS l
+    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.weapons, l.timestamps, l.officials) AS p (id, character, weapon, timestamp, official)
+    LEFT JOIN character_info ON character_info.id = p.character
+    LEFT JOIN weapon_info ON weapon_info.id = p.weapon
 WHERE
-    uid = $1
+    l.uid = $1
 ORDER BY
-    id;
-
+    p.id;

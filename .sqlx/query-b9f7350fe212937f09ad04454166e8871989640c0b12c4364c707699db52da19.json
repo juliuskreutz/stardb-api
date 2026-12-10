@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    uid\nFROM\n    gi_profiles\nWHERE\n    EXISTS (\n        SELECT\n            *\n        FROM (\n            SELECT\n                uid\n            FROM\n                gi_wishes_beginner WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                gi_wishes_standard WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                gi_wishes_character WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                gi_wishes_weapon WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                gi_wishes_chronicled WHERE pull_count > 0) gi_wishes\n        WHERE\n            gi_profiles.uid = gi_wishes.uid)\n    AND NOT EXISTS (\n        SELECT\n            *\n        FROM\n            gi_connections\n        WHERE\n            gi_profiles.uid = gi_connections.uid\n            AND gi_connections.private);\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uid",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "gi_profiles",
+            "name": "uid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b9f7350fe212937f09ad04454166e8871989640c0b12c4364c707699db52da19"
+}

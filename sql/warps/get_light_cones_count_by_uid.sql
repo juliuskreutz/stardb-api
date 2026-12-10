@@ -3,17 +3,17 @@
 WITH copies AS (
     SELECT light_cone, COUNT(*) AS count
     FROM (
-        SELECT light_cone FROM warps_departure WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_departure WHERE uid = $1
         UNION ALL
-        SELECT light_cone FROM warps_standard WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_standard WHERE uid = $1
         UNION ALL
-        SELECT light_cone FROM warps_special WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_special WHERE uid = $1
         UNION ALL
-        SELECT light_cone FROM warps_lc WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_lc WHERE uid = $1
         UNION ALL
-        SELECT light_cone FROM warps_collab WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_collab WHERE uid = $1
         UNION ALL
-        SELECT light_cone FROM warps_collab_lc WHERE uid = $1
+        SELECT unnest(light_cones) AS light_cone FROM warps_collab_lc WHERE uid = $1
     ) warps
     WHERE light_cone IS NOT NULL
     GROUP BY light_cone
@@ -34,4 +34,3 @@ FROM copies
 ORDER BY
     rarity DESC,
     id DESC;
-

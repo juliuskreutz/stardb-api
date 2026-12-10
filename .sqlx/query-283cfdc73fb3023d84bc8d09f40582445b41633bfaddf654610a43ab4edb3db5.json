@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE\n    gi_wishes_character AS l\nSET\n    (ids, characters, weapons, timestamps, officials) = (\n    SELECT\n        COALESCE(array_agg(p.id ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.character ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.weapon ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.timestamp ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.official ORDER BY p.id), '{}')\n    FROM\n        unnest(l.ids, l.characters, l.weapons, l.timestamps, l.officials) AS p (id, character, weapon, timestamp, official)\n    WHERE\n        p.official)\nWHERE\n    l.uid = $1\n    AND NOT (TRUE = ALL (l.officials));\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "283cfdc73fb3023d84bc8d09f40582445b41633bfaddf654610a43ab4edb3db5"
+}

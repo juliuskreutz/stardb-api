@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    max(p.timestamp)\nFROM\n    warps_lc AS l\n    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)\nWHERE\n    l.uid = $1;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dde1e61455cf04caa5405a8cc21ca19912147ec5d1d69fd9d732f885db484a57"
+}

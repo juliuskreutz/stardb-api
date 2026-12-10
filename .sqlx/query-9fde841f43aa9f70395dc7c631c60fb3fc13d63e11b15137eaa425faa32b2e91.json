@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    min(p.timestamp)\nFROM\n    gi_wishes_beginner AS l\n    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)\nWHERE\n    l.uid = $1;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9fde841f43aa9f70395dc7c631c60fb3fc13d63e11b15137eaa425faa32b2e91"
+}

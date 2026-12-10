@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM zzz_signals_exclusive_rescreening\nWHERE uid = $1;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddcca160ad717c5a58cf6a5e94bd4cfe949edf0529216f426e57deabdcd7dea6"
+}

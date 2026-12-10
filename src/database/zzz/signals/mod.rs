@@ -120,13 +120,18 @@ macro_rules! pool_fn {
     (set_all, $sql:literal, $item_column:ident) => {
         /// Persists normalized parallel arrays through the supplied connection.
         /// Inserts new pulls or upgrades unofficial records to official data; existing
-        /// official rows are preserved. Returns affected rows and leaves commit ownership
+        /// official rows are preserved. Returns inserted plus upgraded pulls and leaves commit ownership
         /// to the caller. Arrays must have matching lengths and explicit item columns.
         pub async fn set_all(
             set_all: &SetAll,
             connection: &mut PgConnection,
         ) -> anyhow::Result<u64> {
-            let result = sqlx::query_file!(
+            let changed = count_changes(set_all, &mut *connection).await?;
+            // Re-imports of known pulls are common; leave those lists untouched.
+            if changed == 0 {
+                return Ok(0);
+            }
+            sqlx::query_file!(
                 $sql,
                 &set_all.id,
                 &set_all.uid,
@@ -138,7 +143,33 @@ macro_rules! pool_fn {
             .execute(&mut *connection)
             .await?;
 
-            Ok(result.rows_affected())
+            Ok(changed)
+        }
+    };
+    (count_changes, $sql:literal, $item_column:ident) => {
+        /// Counts pulls the next set_all will insert or upgrade, locking the UIDs' lists.
+        /// Array columns cannot carry item FKs, so an item missing from the catalog fails here.
+        async fn count_changes(
+            set_all: &SetAll,
+            connection: &mut PgConnection,
+        ) -> anyhow::Result<u64> {
+            let row = sqlx::query_file!(
+                $sql,
+                &set_all.id,
+                &set_all.uid,
+                &set_all.$item_column as &[Option<i32>],
+                &set_all.w_engine as &[Option<i32>],
+                &set_all.timestamp as &[DateTime<Utc>],
+                &set_all.official,
+            )
+            .fetch_one(&mut *connection)
+            .await?;
+            anyhow::ensure!(
+                row.unknown_items == 0,
+                "{} pulls reference items missing from the catalog",
+                row.unknown_items
+            );
+            Ok(row.count as u64)
         }
     };
     (get_earliest_timestamp_by_uid, $sql:literal, $item_column:ident) => {
@@ -229,6 +260,7 @@ pub async fn get_earliest_timestamp_by_uid_by_pool(kind:crate::ZzzGachaType,uid:
 }
 pool_registry! {
 standard => Standard, character {
+count_changes: "sql/zzz/signals/standard/count_changes.sql",
 set_all: "sql/zzz/signals/standard/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/standard/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/standard/get_by_uid.sql",
@@ -237,6 +269,7 @@ delete_all: "sql/zzz/signals/standard/delete_all.sql",
 delete_unofficial: "sql/zzz/signals/standard/delete_unofficial.sql",
 },
 special => Special, character {
+count_changes: "sql/zzz/signals/special/count_changes.sql",
 set_all: "sql/zzz/signals/special/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/special/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/special/get_by_uid.sql",
@@ -245,6 +278,7 @@ delete_all: "sql/zzz/signals/special/delete_all.sql",
 delete_unofficial: "sql/zzz/signals/special/delete_unofficial.sql",
 },
 w_engine => WEngine, character {
+count_changes: "sql/zzz/signals/w_engine/count_changes.sql",
 set_all: "sql/zzz/signals/w_engine/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/w_engine/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/w_engine/get_by_uid.sql",
@@ -253,6 +287,7 @@ delete_all: "sql/zzz/signals/w_engine/delete_all.sql",
 delete_unofficial: "sql/zzz/signals/w_engine/delete_unofficial.sql",
 },
 bangboo => Bangboo, bangboo {
+count_changes: "sql/zzz/signals/bangboo/count_changes.sql",
 set_all: "sql/zzz/signals/bangboo/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/bangboo/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/bangboo/get_by_uid.sql",
@@ -261,6 +296,7 @@ delete_all: "sql/zzz/signals/bangboo/delete_all.sql",
 delete_unofficial: "sql/zzz/signals/bangboo/delete_unofficial.sql",
 },
 exclusive_rescreening => ExclusiveRescreening, character {
+count_changes: "sql/zzz/signals/exclusive_rescreening/count_changes.sql",
 set_all: "sql/zzz/signals/exclusive_rescreening/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/exclusive_rescreening/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/exclusive_rescreening/get_by_uid.sql",
@@ -269,6 +305,7 @@ delete_all: "sql/zzz/signals/exclusive_rescreening/delete_all.sql",
 delete_unofficial: "sql/zzz/signals/exclusive_rescreening/delete_unofficial.sql",
 },
 w_engine_reverberation => WEngineReverberation, character {
+count_changes: "sql/zzz/signals/w_engine_reverberation/count_changes.sql",
 set_all: "sql/zzz/signals/w_engine_reverberation/set_all.sql",
 get_earliest_timestamp_by_uid: "sql/zzz/signals/w_engine_reverberation/get_earliest_timestamp_by_uid.sql",
 get_by_uid: "sql/zzz/signals/w_engine_reverberation/get_by_uid.sql",

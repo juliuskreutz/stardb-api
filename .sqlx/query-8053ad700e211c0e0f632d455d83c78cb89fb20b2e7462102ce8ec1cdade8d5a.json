@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    uid\nFROM\n    mihomo\nWHERE\n    EXISTS (\n        SELECT\n            *\n        FROM (\n            SELECT\n                uid\n            FROM\n                warps_departure WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                warps_standard WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                warps_special WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                warps_lc WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                warps_collab WHERE pull_count > 0\n            UNION ALL\n            SELECT\n                uid\n            FROM\n                warps_collab_lc WHERE pull_count > 0) warps\n        WHERE\n            mihomo.uid = warps.uid)\n    AND NOT EXISTS (\n        SELECT\n            *\n        FROM\n            connections\n        WHERE\n            mihomo.uid = connections.uid\n            AND connections.private);\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uid",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "mihomo",
+            "name": "uid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8053ad700e211c0e0f632d455d83c78cb89fb20b2e7462102ce8ec1cdade8d5a"
+}

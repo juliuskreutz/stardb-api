@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Every stats row is kept; only a missing history count is optional.\nSELECT\n    stats.uid AS \"uid!\",\n    stats.luck_a AS \"luck_a!\",\n    stats.luck_s AS \"luck_s!\",\n    signals.pull_count::bigint AS \"signal_count?\"\nFROM\n    zzz_signals_stats_w_engine AS stats\n    LEFT JOIN zzz_signals_w_engine AS signals USING (uid);\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uid!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "zzz_signals_stats_w_engine",
+            "name": "uid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "luck_a!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "zzz_signals_stats_w_engine",
+            "name": "luck_a"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "luck_s!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "zzz_signals_stats_w_engine",
+            "name": "luck_s"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "signal_count?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "a14c492d920ebc048b9081b7265fee91ee5ed28677c96d6a86145a2b7e6d56bc"
+}

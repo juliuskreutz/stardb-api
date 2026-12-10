@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    COALESCE((\n        SELECT\n            pull_count\n        FROM\n            warps_special\n        WHERE\n            uid = $1), 0)::bigint AS \"count?\";\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1f4df01b850d04e9de642f434d52eeafc0f858115e5cf846eaa8143f755815db"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH threshholded_gi_users_achievements AS (\n    SELECT\n        ids\n    FROM\n        gi_users_achievements_completed\n    WHERE\n        completed_count >= GREATEST($1::bigint, 1)\n),\ngi_achievements_percent AS (\n    SELECT\n        id,\n        COUNT(*)::float / (\n            SELECT\n                COUNT(*)\n            FROM\n                threshholded_gi_users_achievements) percent\n    FROM\n        threshholded_gi_users_achievements\n        CROSS JOIN LATERAL unnest(ids) AS id\n    GROUP BY\n        id)\nINSERT INTO gi_achievements_percent (id, percent)\nSELECT\n    gi_achievements.id,\n    COALESCE(percent, 0)\nFROM\n    gi_achievements\n    LEFT JOIN gi_achievements_percent ON gi_achievements.id = gi_achievements_percent.id\nON CONFLICT (id)\n    DO UPDATE SET\n        percent = EXCLUDED.percent;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "166ca19ff55a7dacf97e326d7ac00e2a4899c47fcdfd20f3588864344dfc53e1"
+}

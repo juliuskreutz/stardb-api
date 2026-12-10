@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do\n-- one index lookup per pull; materialized catalogs are hash joined instead.\nWITH character_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            characters\n),\nlight_cone_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            light_cones\n)\nSELECT\n    p.character,\n    p.light_cone,\n    COALESCE(character_info.rarity, light_cone_info.rarity) AS rarity,\n    p.timestamp AS \"timestamp!\"\nFROM\n    warps_special AS l\n    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.light_cones, l.timestamps, l.officials) AS p (id, character, light_cone, timestamp, official)\n    LEFT JOIN character_info ON character_info.id = p.character\n    LEFT JOIN light_cone_info ON light_cone_info.id = p.light_cone\nWHERE\n    l.uid = $1\nORDER BY\n    p.id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "character",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "light_cone",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "rarity",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "timestamp!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "bfae98e7350f5f33a907724cd3d543b8a6dbcfea7835e8f9e79d27f948037192"
+}

@@ -1,7 +1,7 @@
 SELECT
-    max(timestamp)
+    max(p.timestamp)
 FROM
-    warps_lc
+    warps_lc AS l
+    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)
 WHERE
-    uid = $1;
-
+    l.uid = $1;

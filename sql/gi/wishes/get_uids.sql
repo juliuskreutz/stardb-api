@@ -10,27 +10,27 @@ WHERE
             SELECT
                 uid
             FROM
-                gi_wishes_beginner
+                gi_wishes_beginner WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                gi_wishes_standard
+                gi_wishes_standard WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                gi_wishes_character
+                gi_wishes_character WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                gi_wishes_weapon
+                gi_wishes_weapon WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                gi_wishes_chronicled) gi_wishes
+                gi_wishes_chronicled WHERE pull_count > 0) gi_wishes
         WHERE
             gi_profiles.uid = gi_wishes.uid)
     AND NOT EXISTS (
@@ -41,4 +41,3 @@ WHERE
         WHERE
             gi_profiles.uid = gi_connections.uid
             AND gi_connections.private);
-

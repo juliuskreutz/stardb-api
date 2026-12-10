@@ -1,21 +1,39 @@
+-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do
+-- one index lookup per pull; materialized catalogs are hash joined instead.
+WITH character_info AS MATERIALIZED (
+        SELECT
+            characters.id,
+            characters.rarity,
+            characters_text.name
+        FROM
+            characters
+            LEFT JOIN characters_text ON characters_text.id = characters.id
+                AND characters_text.language = $2
+),
+light_cone_info AS MATERIALIZED (
+        SELECT
+            light_cones.id,
+            light_cones.rarity,
+            light_cones_text.name
+        FROM
+            light_cones
+            LEFT JOIN light_cones_text ON light_cones_text.id = light_cones.id
+                AND light_cones_text.language = $2
+)
 SELECT
-    warps_lc.id,
-    warps_lc.character,
-    warps_lc.light_cone,
-    warps_lc.timestamp,
-    warps_lc.official,
-    COALESCE(characters_text.name, light_cones_text.name) AS name,
-    COALESCE(characters.rarity, light_cones.rarity) AS rarity
+    p.id AS "id!",
+    p.character,
+    p.light_cone,
+    p.timestamp AS "timestamp!",
+    p.official AS "official!",
+    COALESCE(character_info.name, light_cone_info.name) AS name,
+    COALESCE(character_info.rarity, light_cone_info.rarity) AS rarity
 FROM
-    warps_lc
-    LEFT JOIN characters ON characters.id = character
-    LEFT JOIN light_cones ON light_cones.id = light_cone
-    LEFT JOIN characters_text ON characters_text.id = character
-        AND characters_text.language = $2
-    LEFT JOIN light_cones_text ON light_cones_text.id = light_cone
-        AND light_cones_text.language = $2
+    warps_lc AS l
+    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.light_cones, l.timestamps, l.officials) AS p (id, character, light_cone, timestamp, official)
+    LEFT JOIN character_info ON character_info.id = p.character
+    LEFT JOIN light_cone_info ON light_cone_info.id = p.light_cone
 WHERE
-    uid = $1
+    l.uid = $1
 ORDER BY
-    id;
-
+    p.id;

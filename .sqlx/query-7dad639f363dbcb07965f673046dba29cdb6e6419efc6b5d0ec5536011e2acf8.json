@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do\n-- one index lookup per pull; materialized catalogs are hash joined instead.\nWITH character_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            zzz_characters\n),\nw_engine_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            zzz_w_engines\n)\nSELECT\n    p.character,\n    NULL::integer AS bangboo,\n    p.w_engine,\n    COALESCE(character_info.rarity, w_engine_info.rarity) AS rarity,\n    p.timestamp AS \"timestamp!\"\nFROM\n    zzz_signals_w_engine_reverberation AS l\n    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.w_engines, l.timestamps, l.officials) AS p (id, character, w_engine, timestamp, official)\n    LEFT JOIN character_info ON character_info.id = p.character\n    LEFT JOIN w_engine_info ON w_engine_info.id = p.w_engine\nWHERE\n    l.uid = $1\nORDER BY\n    p.id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "character",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "bangboo",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "w_engine",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "rarity",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "timestamp!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7dad639f363dbcb07965f673046dba29cdb6e6419efc6b5d0ec5536011e2acf8"
+}

@@ -46,7 +46,7 @@ pub async fn get_by_username(
 ) -> Result<Vec<DbUserAchievementCompleted>> {
     Ok(sqlx::query_as!(
         DbUserAchievementCompleted,
-        "SELECT * FROM users_achievements_completed WHERE username = $1",
+        "SELECT username, unnest(ids) AS \"id!\" FROM users_achievements_completed WHERE username = $1",
         username
     )
     .fetch_all(pool)
@@ -56,7 +56,7 @@ pub async fn get_by_username(
 /// Count users with at least one stored completion for the tracker population display.
 pub async fn user_count(pool: &PgPool) -> Result<i64> {
     Ok(
-        sqlx::query!("SELECT COUNT(*) FROM users WHERE EXISTS (SELECT * FROM users_achievements_completed WHERE users.username = users_achievements_completed.username)")
+        sqlx::query!("SELECT COUNT(*) FROM users_achievements_completed WHERE completed_count > 0")
             .fetch_one(pool)
             .await?
             .count

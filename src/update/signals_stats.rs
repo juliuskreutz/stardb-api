@@ -202,7 +202,7 @@ mod tests {
             (stale_uid, 49_i32),
         ] {
             sqlx::query(
-                "INSERT INTO zzz_signals_standard (id, uid, character, timestamp, official) SELECT $1::bigint + pull, $2, $3, to_timestamp(1700000000 + pull), true FROM generate_series(1, $4) AS pull",
+                "INSERT INTO zzz_signals_standard (uid, ids, characters, w_engines, timestamps, officials) SELECT $2::int, array_agg($1::bigint + pull ORDER BY pull), array_agg($3::int), array_agg(NULL::int), array_agg(to_timestamp(1700000000 + pull) ORDER BY pull), array_agg(true) FROM generate_series(1, $4) AS pull",
             )
             .bind(i64::from(uid) * 1_000)
             .bind(uid)

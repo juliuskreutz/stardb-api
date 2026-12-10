@@ -1,3 +1,7 @@
-SELECT MIN(timestamp) AS "timestamp?"
-FROM zzz_signals_special
-WHERE uid = $1;
+SELECT
+    min(p.timestamp) AS "timestamp?"
+FROM
+    zzz_signals_special AS l
+    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)
+WHERE
+    l.uid = $1;

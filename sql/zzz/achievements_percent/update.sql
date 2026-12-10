@@ -1,18 +1,10 @@
 WITH threshholded_zzz_users_achievements AS (
     SELECT
-        zzz_users_achievements_completed.username,
-        id
+        ids
     FROM
         zzz_users_achievements_completed
-        JOIN (
-            SELECT
-                username
-            FROM
-                zzz_users_achievements_completed
-            GROUP BY
-                username
-            HAVING
-                count(*) >= $1) threshholded_users ON zzz_users_achievements_completed.username = threshholded_users.username
+    WHERE
+        completed_count >= GREATEST($1::bigint, 1)
 ),
 zzz_achievements_percent AS (
     SELECT
@@ -21,20 +13,13 @@ zzz_achievements_percent AS (
             SELECT
                 COUNT(*)
             FROM
-                users
-            WHERE
-                EXISTS (
-                    SELECT
-                        *
-                    FROM
-                        threshholded_zzz_users_achievements
-                    WHERE
-                        users.username = threshholded_zzz_users_achievements.username)) percent
-            FROM
-                threshholded_zzz_users_achievements
-            GROUP BY
-                id)
-    INSERT INTO zzz_achievements_percent (id, percent)
+                threshholded_zzz_users_achievements) percent
+    FROM
+        threshholded_zzz_users_achievements
+        CROSS JOIN LATERAL unnest(ids) AS id
+    GROUP BY
+        id)
+INSERT INTO zzz_achievements_percent (id, percent)
 SELECT
     zzz_achievements.id,
     COALESCE(percent, 0)
@@ -44,4 +29,3 @@ FROM
 ON CONFLICT (id)
     DO UPDATE SET
         percent = EXCLUDED.percent;
-

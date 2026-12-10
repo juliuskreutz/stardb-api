@@ -46,7 +46,7 @@ pub async fn get_by_username(
 ) -> Result<Vec<DbUserAchievementCompleted>> {
     Ok(sqlx::query_as!(
         DbUserAchievementCompleted,
-        "SELECT * FROM zzz_users_achievements_completed WHERE username = $1",
+        "SELECT username, unnest(ids) AS \"id!\" FROM zzz_users_achievements_completed WHERE username = $1",
         username
     )
     .fetch_all(pool)
