@@ -1,14 +1,30 @@
+-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do
+-- one index lookup per pull; materialized catalogs are hash joined instead.
+WITH character_info AS MATERIALIZED (
+        SELECT
+            id,
+            rarity
+        FROM
+            gi_characters
+),
+weapon_info AS MATERIALIZED (
+        SELECT
+            id,
+            rarity
+        FROM
+            gi_weapons
+)
 SELECT
-    gi_wishes_character.character,
-    gi_wishes_character.weapon,
-    COALESCE(gi_characters.rarity, gi_weapons.rarity) AS rarity,
-    gi_wishes_character.timestamp
+    p.character,
+    p.weapon,
+    COALESCE(character_info.rarity, weapon_info.rarity) AS rarity,
+    p.timestamp AS "timestamp!"
 FROM
-    gi_wishes_character
-    LEFT JOIN gi_characters ON gi_characters.id = character
-    LEFT JOIN gi_weapons ON gi_weapons.id = weapon
+    gi_wishes_character AS l
+    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.weapons, l.timestamps, l.officials) AS p (id, character, weapon, timestamp, official)
+    LEFT JOIN character_info ON character_info.id = p.character
+    LEFT JOIN weapon_info ON weapon_info.id = p.weapon
 WHERE
-    uid = $1
+    l.uid = $1
 ORDER BY
-    gi_wishes_character.id;
-
+    p.id;

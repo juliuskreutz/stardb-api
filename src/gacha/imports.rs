@@ -725,9 +725,32 @@ mod gacha_import_db {
                     let id = 9_000_000_000 + game_index as i64 * 10 + transition;
                     let stored_official = matches!(transition, 1 | 2);
                     let incoming_official = matches!(transition, 0 | 2);
-                    sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table} (id, uid, {column}, timestamp, official) VALUES ($1, $2, $3, $4, $5)")))
-                        .bind(id).bind(uid).bind(first_item).bind(timestamp).bind(stored_official)
-                        .execute(&mut *transaction).await.unwrap();
+                    // Seed the stored pull through the same write path as imports.
+                    let stored_item = match repaired_pull_item {
+                        PullItem::Character(_) => PullItem::Character(first_item),
+                        PullItem::LightCone(_) => PullItem::LightCone(first_item),
+                        PullItem::Weapon(_) => PullItem::Weapon(first_item),
+                        PullItem::WEngine(_) => PullItem::WEngine(first_item),
+                        PullItem::Bangboo(_) => PullItem::Bangboo(first_item),
+                    };
+                    let stored_provenance = if stored_official {
+                        PullProvenance::Official
+                    } else {
+                        PullProvenance::Unofficial
+                    };
+                    let stored = ImportBatch::new(
+                        [NormalizedPull {
+                            uid,
+                            id,
+                            pool: pull_pool,
+                            item: stored_item,
+                            timestamp,
+                            provenance: stored_provenance,
+                        }],
+                        stored_provenance,
+                    )
+                    .unwrap();
+                    persist_batch(&stored, &mut transaction).await.unwrap();
 
                     let provenance = if incoming_official {
                         PullProvenance::Official
@@ -751,7 +774,7 @@ mod gacha_import_db {
                     assert_eq!(summary.changed_records, u64::from(expected_repair));
 
                     let row: (i32, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                        "SELECT {column}, official FROM {table} WHERE uid = $1 AND id = $2"
+                        "SELECT p.item, p.official FROM {table} AS l, unnest(l.ids, l.{column}s, l.officials) AS p (id, item, official) WHERE l.uid = $1 AND p.id = $2"
                     )))
                     .bind(uid)
                     .bind(id)
@@ -852,7 +875,7 @@ mod gacha_import_db {
             .unwrap();
             assert!(persist_batch_in_transaction(&invalid, &pool).await.is_err());
             let hsr_count: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM warps_standard WHERE uid = $1")
+                sqlx::query_scalar("SELECT COALESCE(SUM(pull_count), 0)::bigint FROM warps_standard WHERE uid = $1")
                     .bind(uid)
                     .fetch_one(&pool)
                     .await
@@ -1019,7 +1042,8 @@ mod new_pool_uid_tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table} (id, uid, {column}, timestamp, official) VALUES (1, $1, $2, NOW(), false)"))).bind(uid).bind(item).execute(&pool).await.unwrap();
+            let (character, w_engine) = if column == "character" { ("$2", "NULL") } else { ("NULL", "$2") };
+            sqlx::query(sqlx::AssertSqlSafe(format!("INSERT INTO {table} (uid, ids, characters, w_engines, timestamps, officials) VALUES ($1, '{{1}}', ARRAY[{character}::int], ARRAY[{w_engine}::int], ARRAY[NOW()], '{{false}}')"))).bind(uid).bind(item).execute(&pool).await.unwrap();
             assert!(database::zzz::signals::get_uids(&pool)
                 .await
                 .unwrap()

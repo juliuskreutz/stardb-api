@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    min(p.timestamp) AS \"timestamp?\"\nFROM\n    zzz_signals_bangboo AS l\n    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)\nWHERE\n    l.uid = $1;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "timestamp?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "183b51214740ad7afb29910da15068ba78300875b3fc9fa194b91fea8cee3694"
+}

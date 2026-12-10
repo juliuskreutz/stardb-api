@@ -10,26 +10,26 @@ WHERE
             SELECT
                 uid
             FROM
-                zzz_signals_standard
+                zzz_signals_standard WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                zzz_signals_special
+                zzz_signals_special WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                zzz_signals_w_engine
+                zzz_signals_w_engine WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                zzz_signals_bangboo
+                zzz_signals_bangboo WHERE pull_count > 0
             UNION ALL
-            SELECT uid FROM zzz_signals_exclusive_rescreening
+            SELECT uid FROM zzz_signals_exclusive_rescreening WHERE pull_count > 0
             UNION ALL
-            SELECT uid FROM zzz_signals_w_engine_reverberation) zzz_signals
+            SELECT uid FROM zzz_signals_w_engine_reverberation WHERE pull_count > 0) zzz_signals
         WHERE
             zzz_uids.uid = zzz_signals.uid)
     AND NOT EXISTS (

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    max(p.timestamp)\nFROM\n    gi_wishes_beginner AS l\n    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)\nWHERE\n    l.uid = $1;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e412f5a19ea4c667e49f39df7e5e51cc561cad20ad9d824c098d6099d4a04220"
+}

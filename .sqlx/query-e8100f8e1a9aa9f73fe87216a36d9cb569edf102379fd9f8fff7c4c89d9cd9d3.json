@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users_achievements_completed AS t (username, ids)\n    VALUES ($1, ARRAY (\n            SELECT\n                id\n            FROM\n                achievements\n            WHERE\n                SET IS NULL\n                AND NOT impossible\n            ORDER BY\n                id))\nON CONFLICT (username)\n    DO UPDATE SET\n        ids = ARRAY (\n            SELECT\n                unnest(t.ids)\n            UNION\n            SELECT\n                unnest(EXCLUDED.ids)\n            ORDER BY\n                1);\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8100f8e1a9aa9f73fe87216a36d9cb569edf102379fd9f8fff7c4c89d9cd9d3"
+}

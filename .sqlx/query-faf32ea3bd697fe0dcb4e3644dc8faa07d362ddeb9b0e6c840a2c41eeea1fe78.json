@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Counts pulls that set_all will insert or upgrade, and locks the UIDs' existing\n-- lists so the count matches the write that follows in the same transaction.\n-- Arrays cannot carry item FKs, so unknown items are counted here and rejected.\nWITH n AS (\n    SELECT DISTINCT ON (uid, id)\n        *\n    FROM\n        UNNEST($1::bigint[], $2::integer[], $3::integer[], $4::integer[], $5::timestamp[], $6::boolean[])\n            AS n (id, uid, character, light_cone, timestamp, official)\n    ORDER BY\n        uid,\n        id,\n        official DESC\n),\no AS (\n    SELECT\n        l.uid,\n        p.id,\n        p.official\n    FROM (\n        SELECT\n            uid,\n            ids,\n            officials\n        FROM\n            warps_standard\n        WHERE\n            uid IN (\n                SELECT\n                    uid\n                FROM\n                    n)\n        ORDER BY\n            uid\n        FOR UPDATE) AS l\n        CROSS JOIN LATERAL unnest(l.ids, l.officials) AS p (id, official)\n)\nSELECT\n    (\n        SELECT\n            count(*)\n        FROM\n            n\n            LEFT JOIN o ON o.uid = n.uid\n                AND o.id = n.id\n        WHERE\n            o.id IS NULL\n            OR (n.official AND NOT o.official)) AS \"count!\",\n    (\n        SELECT\n            count(*)\n        FROM\n            n\n        WHERE (n.character IS NOT NULL\n            AND NOT EXISTS (\n                SELECT\n                FROM\n                    characters\n                WHERE\n                    id = n.character))\n            OR (n.light_cone IS NOT NULL\n                AND NOT EXISTS (\n                    SELECT\n                    FROM\n                        light_cones\n                    WHERE\n                        id = n.light_cone))) AS \"unknown_items!\";\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "unknown_items!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int4Array",
+        "Int4Array",
+        "Int4Array",
+        "TimestampArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "faf32ea3bd697fe0dcb4e3644dc8faa07d362ddeb9b0e6c840a2c41eeea1fe78"
+}

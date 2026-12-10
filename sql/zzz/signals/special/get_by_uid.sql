@@ -1,22 +1,40 @@
+-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do
+-- one index lookup per pull; materialized catalogs are hash joined instead.
+WITH character_info AS MATERIALIZED (
+        SELECT
+            zzz_characters.id,
+            zzz_characters.rarity,
+            zzz_characters_text.name
+        FROM
+            zzz_characters
+            LEFT JOIN zzz_characters_text ON zzz_characters_text.id = zzz_characters.id
+                AND zzz_characters_text.language = $2
+),
+w_engine_info AS MATERIALIZED (
+        SELECT
+            zzz_w_engines.id,
+            zzz_w_engines.rarity,
+            zzz_w_engines_text.name
+        FROM
+            zzz_w_engines
+            LEFT JOIN zzz_w_engines_text ON zzz_w_engines_text.id = zzz_w_engines.id
+                AND zzz_w_engines_text.language = $2
+)
 SELECT
-    zzz_signals_special.id,
-    zzz_signals_special.character,
+    p.id AS "id!",
+    p.character,
     NULL::integer AS bangboo,
-    zzz_signals_special.w_engine,
-    zzz_signals_special.timestamp,
-    zzz_signals_special.official,
-    COALESCE(zzz_characters_text.name, zzz_w_engines_text.name) AS name,
-    COALESCE(zzz_characters.rarity, zzz_w_engines.rarity) AS rarity
+    p.w_engine,
+    p.timestamp AS "timestamp!",
+    p.official AS "official!",
+    COALESCE(character_info.name, w_engine_info.name) AS name,
+    COALESCE(character_info.rarity, w_engine_info.rarity) AS rarity
 FROM
-    zzz_signals_special
-    LEFT JOIN zzz_characters ON zzz_characters.id = character
-    LEFT JOIN zzz_w_engines ON zzz_w_engines.id = w_engine
-    LEFT JOIN zzz_characters_text ON zzz_characters_text.id = character
-        AND zzz_characters_text.language = $2
-    LEFT JOIN zzz_w_engines_text ON zzz_w_engines_text.id = w_engine
-        AND zzz_w_engines_text.language = $2
+    zzz_signals_special AS l
+    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.w_engines, l.timestamps, l.officials) AS p (id, character, w_engine, timestamp, official)
+    LEFT JOIN character_info ON character_info.id = p.character
+    LEFT JOIN w_engine_info ON w_engine_info.id = p.w_engine
 WHERE
-    uid = $1
+    l.uid = $1
 ORDER BY
-    id;
-
+    p.id;

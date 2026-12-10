@@ -1,7 +1,7 @@
 SELECT
-    min(timestamp)
+    min(p.timestamp)
 FROM
-    warps_standard
+    warps_standard AS l
+    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)
 WHERE
-    uid = $1;
-
+    l.uid = $1;

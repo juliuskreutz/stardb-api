@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n    stats.uid,\n    stats.luck_4,\n    stats.luck_5,\n    wishes.pull_count::bigint AS \"wish_count?\"\nFROM\n    gi_wishes_stats_chronicled AS stats\n    JOIN gi_wishes_chronicled AS wishes USING (uid)\nWHERE\n    wishes.pull_count >= 100;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uid",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "gi_wishes_stats_chronicled",
+            "name": "uid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "luck_4",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "gi_wishes_stats_chronicled",
+            "name": "luck_4"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "luck_5",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "gi_wishes_stats_chronicled",
+            "name": "luck_5"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "wish_count?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "357fda8877352bf3b84ddfb676037673874b88719be4d4188f2df13772ca8708"
+}

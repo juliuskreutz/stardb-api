@@ -3,17 +3,17 @@
 WITH copies AS (
     SELECT character, COUNT(*) AS count
     FROM (
-        SELECT character FROM warps_departure WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_departure WHERE uid = $1
         UNION ALL
-        SELECT character FROM warps_standard WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_standard WHERE uid = $1
         UNION ALL
-        SELECT character FROM warps_special WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_special WHERE uid = $1
         UNION ALL
-        SELECT character FROM warps_lc WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_lc WHERE uid = $1
         UNION ALL
-        SELECT character FROM warps_collab WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_collab WHERE uid = $1
         UNION ALL
-        SELECT character FROM warps_collab_lc WHERE uid = $1
+        SELECT unnest(characters) AS character FROM warps_collab_lc WHERE uid = $1
     ) warps
     WHERE character IS NOT NULL
     GROUP BY character
@@ -36,4 +36,3 @@ FROM copies
 ORDER BY
     rarity DESC,
     id DESC;
-

@@ -115,13 +115,18 @@ macro_rules! pool_fn {
     (set_all, $sql:literal, $item_column:ident) => {
         /// Persists normalized parallel arrays through the supplied connection.
         /// Inserts new pulls or upgrades unofficial records to official data; existing
-        /// official rows are preserved. Returns affected rows and leaves commit ownership
+        /// official rows are preserved. Returns inserted plus upgraded pulls and leaves commit ownership
         /// to the caller. Arrays must have matching lengths and explicit item columns.
         pub async fn set_all(
             set_all: &SetAll,
             connection: &mut PgConnection,
         ) -> anyhow::Result<u64> {
-            let result = sqlx::query_file!(
+            let changed = count_changes(set_all, &mut *connection).await?;
+            // Re-imports of known pulls are common; leave those lists untouched.
+            if changed == 0 {
+                return Ok(0);
+            }
+            sqlx::query_file!(
                 $sql,
                 &set_all.id,
                 &set_all.uid,
@@ -133,7 +138,33 @@ macro_rules! pool_fn {
             .execute(&mut *connection)
             .await?;
 
-            Ok(result.rows_affected())
+            Ok(changed)
+        }
+    };
+    (count_changes, $sql:literal, $item_column:ident) => {
+        /// Counts pulls the next set_all will insert or upgrade, locking the UIDs' lists.
+        /// Array columns cannot carry item FKs, so an item missing from the catalog fails here.
+        async fn count_changes(
+            set_all: &SetAll,
+            connection: &mut PgConnection,
+        ) -> anyhow::Result<u64> {
+            let row = sqlx::query_file!(
+                $sql,
+                &set_all.id,
+                &set_all.uid,
+                &set_all.character as &[Option<i32>],
+                &set_all.weapon as &[Option<i32>],
+                &set_all.timestamp as &[DateTime<Utc>],
+                &set_all.official,
+            )
+            .fetch_one(&mut *connection)
+            .await?;
+            anyhow::ensure!(
+                row.unknown_items == 0,
+                "{} pulls reference items missing from the catalog",
+                row.unknown_items
+            );
+            Ok(row.count as u64)
         }
     };
     (get_by_uid, $sql:literal, $item_column:ident) => {
@@ -232,6 +263,7 @@ pub async fn get_latest_timestamp_by_uid_by_pool(kind:crate::GiGachaType,uid:i32
 }
 pool_registry! {
 standard => Standard, character {
+count_changes: "sql/gi/wishes/standard/count_changes.sql",
 set_all: "sql/gi/wishes/standard/set_all.sql",
 get_by_uid: "sql/gi/wishes/standard/get_by_uid.sql",
 get_infos_by_uid: "sql/gi/wishes/standard/get_infos.sql",
@@ -241,6 +273,7 @@ delete_all: "sql/gi/wishes/standard/delete_all.sql",
 delete_unofficial: "sql/gi/wishes/standard/delete_unofficial.sql",
 },
 character => Character, character {
+count_changes: "sql/gi/wishes/character/count_changes.sql",
 set_all: "sql/gi/wishes/character/set_all.sql",
 get_by_uid: "sql/gi/wishes/character/get_by_uid.sql",
 get_infos_by_uid: "sql/gi/wishes/character/get_infos.sql",
@@ -250,6 +283,7 @@ delete_all: "sql/gi/wishes/character/delete_all.sql",
 delete_unofficial: "sql/gi/wishes/character/delete_unofficial.sql",
 },
 weapon => Weapon, character {
+count_changes: "sql/gi/wishes/weapon/count_changes.sql",
 set_all: "sql/gi/wishes/weapon/set_all.sql",
 get_by_uid: "sql/gi/wishes/weapon/get_by_uid.sql",
 get_infos_by_uid: "sql/gi/wishes/weapon/get_infos.sql",
@@ -259,6 +293,7 @@ delete_all: "sql/gi/wishes/weapon/delete_all.sql",
 delete_unofficial: "sql/gi/wishes/weapon/delete_unofficial.sql",
 },
 chronicled => Chronicled, character {
+count_changes: "sql/gi/wishes/chronicled/count_changes.sql",
 set_all: "sql/gi/wishes/chronicled/set_all.sql",
 get_by_uid: "sql/gi/wishes/chronicled/get_by_uid.sql",
 get_infos_by_uid: "sql/gi/wishes/chronicled/get_infos.sql",
@@ -268,6 +303,7 @@ delete_all: "sql/gi/wishes/chronicled/delete_all.sql",
 delete_unofficial: "sql/gi/wishes/chronicled/delete_unofficial.sql",
 },
 beginner => Beginner, character {
+count_changes: "sql/gi/wishes/beginner/count_changes.sql",
 set_all: "sql/gi/wishes/beginner/set_all.sql",
 get_by_uid: "sql/gi/wishes/beginner/get_by_uid.sql",
 get_earliest_timestamp_by_uid: "sql/gi/wishes/beginner/get_earliest_timestamp_by_uid.sql",

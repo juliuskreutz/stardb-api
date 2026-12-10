@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do\n-- one index lookup per pull; materialized catalogs are hash joined instead.\nWITH character_info AS MATERIALIZED (\n        SELECT\n            gi_characters.id,\n            gi_characters.rarity,\n            gi_characters_text.name\n        FROM\n            gi_characters\n            LEFT JOIN gi_characters_text ON gi_characters_text.id = gi_characters.id\n                AND gi_characters_text.language = $2\n),\nweapon_info AS MATERIALIZED (\n        SELECT\n            gi_weapons.id,\n            gi_weapons.rarity,\n            gi_weapons_text.name\n        FROM\n            gi_weapons\n            LEFT JOIN gi_weapons_text ON gi_weapons_text.id = gi_weapons.id\n                AND gi_weapons_text.language = $2\n)\nSELECT\n    p.id AS \"id!\",\n    p.character,\n    p.weapon,\n    p.timestamp AS \"timestamp!\",\n    p.official AS \"official!\",\n    COALESCE(character_info.name, weapon_info.name) AS name,\n    COALESCE(character_info.rarity, weapon_info.rarity) AS rarity\nFROM\n    gi_wishes_character AS l\n    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.weapons, l.timestamps, l.officials) AS p (id, character, weapon, timestamp, official)\n    LEFT JOIN character_info ON character_info.id = p.character\n    LEFT JOIN weapon_info ON weapon_info.id = p.weapon\nWHERE\n    l.uid = $1\nORDER BY\n    p.id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "character",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "weapon",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "timestamp!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "official!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "rarity",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "64110b7b74653567b1a200a78591d2f37b76ed5903bfbc8fa86b23babe952740"
+}

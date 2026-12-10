@@ -10,32 +10,32 @@ WHERE
             SELECT
                 uid
             FROM
-                warps_departure
+                warps_departure WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                warps_standard
+                warps_standard WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                warps_special
+                warps_special WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                warps_lc
+                warps_lc WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                warps_collab
+                warps_collab WHERE pull_count > 0
             UNION ALL
             SELECT
                 uid
             FROM
-                warps_collab_lc) warps
+                warps_collab_lc WHERE pull_count > 0) warps
         WHERE
             mihomo.uid = warps.uid)
     AND NOT EXISTS (
@@ -46,4 +46,3 @@ WHERE
         WHERE
             mihomo.uid = connections.uid
             AND connections.private);
-

@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do\n-- one index lookup per pull; materialized catalogs are hash joined instead.\nWITH character_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            gi_characters\n),\nweapon_info AS MATERIALIZED (\n        SELECT\n            id,\n            rarity\n        FROM\n            gi_weapons\n)\nSELECT\n    p.character,\n    p.weapon,\n    COALESCE(character_info.rarity, weapon_info.rarity) AS rarity,\n    p.timestamp AS \"timestamp!\"\nFROM\n    gi_wishes_weapon AS l\n    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.weapons, l.timestamps, l.officials) AS p (id, character, weapon, timestamp, official)\n    LEFT JOIN character_info ON character_info.id = p.character\n    LEFT JOIN weapon_info ON weapon_info.id = p.weapon\nWHERE\n    l.uid = $1\nORDER BY\n    p.id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "character",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "weapon",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "rarity",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "timestamp!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ebd932cd6ab89866c6d199e3dbdcb52fae261735dd2df0f42d884d6a03fa03bb"
+}

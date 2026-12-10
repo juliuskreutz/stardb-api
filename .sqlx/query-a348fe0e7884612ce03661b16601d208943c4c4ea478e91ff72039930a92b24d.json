@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- unnest() of a column is estimated at 10 rows, which makes plain catalog joins do\n-- one index lookup per pull; materialized catalogs are hash joined instead.\nWITH character_info AS MATERIALIZED (\n        SELECT\n            zzz_characters.id,\n            zzz_characters.rarity,\n            zzz_characters_text.name\n        FROM\n            zzz_characters\n            LEFT JOIN zzz_characters_text ON zzz_characters_text.id = zzz_characters.id\n                AND zzz_characters_text.language = $2\n),\nw_engine_info AS MATERIALIZED (\n        SELECT\n            zzz_w_engines.id,\n            zzz_w_engines.rarity,\n            zzz_w_engines_text.name\n        FROM\n            zzz_w_engines\n            LEFT JOIN zzz_w_engines_text ON zzz_w_engines_text.id = zzz_w_engines.id\n                AND zzz_w_engines_text.language = $2\n)\nSELECT\n    p.id AS \"id!\",\n    p.character,\n    NULL::integer AS bangboo,\n    p.w_engine,\n    p.timestamp AS \"timestamp!\",\n    p.official AS \"official!\",\n    COALESCE(character_info.name, w_engine_info.name) AS name,\n    COALESCE(character_info.rarity, w_engine_info.rarity) AS rarity\nFROM\n    zzz_signals_w_engine AS l\n    CROSS JOIN LATERAL unnest(l.ids, l.characters, l.w_engines, l.timestamps, l.officials) AS p (id, character, w_engine, timestamp, official)\n    LEFT JOIN character_info ON character_info.id = p.character\n    LEFT JOIN w_engine_info ON w_engine_info.id = p.w_engine\nWHERE\n    l.uid = $1\nORDER BY\n    p.id;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "character",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "bangboo",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "w_engine",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "timestamp!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "official!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "name",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "rarity",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a348fe0e7884612ce03661b16601d208943c4c4ea478e91ff72039930a92b24d"
+}

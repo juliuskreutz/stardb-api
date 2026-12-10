@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE\n    zzz_signals_w_engine_reverberation AS l\nSET\n    (ids, characters, w_engines, timestamps, officials) = (\n    SELECT\n        COALESCE(array_agg(p.id ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.character ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.w_engine ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.timestamp ORDER BY p.id), '{}'),\n        COALESCE(array_agg(p.official ORDER BY p.id), '{}')\n    FROM\n        unnest(l.ids, l.characters, l.w_engines, l.timestamps, l.officials) AS p (id, character, w_engine, timestamp, official)\n    WHERE\n        p.official)\nWHERE\n    l.uid = $1\n    AND NOT (TRUE = ALL (l.officials));\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "668e3d423ff4115f89dd498f10f0d0086c0ca9f01d508531b1b9610e49644497"
+}

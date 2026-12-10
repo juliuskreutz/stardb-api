@@ -176,13 +176,18 @@ macro_rules! pool_fn {
     (set_all, $sql:literal, $item_column:ident) => {
         /// Persists normalized parallel arrays through the supplied connection.
         /// Inserts new pulls or upgrades unofficial records to official data; existing
-        /// official rows are preserved. Returns affected rows and leaves commit ownership
+        /// official rows are preserved. Returns inserted plus upgraded pulls and leaves commit ownership
         /// to the caller. Arrays must have matching lengths and explicit item columns.
         pub async fn set_all(
             set_all: &SetAll,
             connection: &mut PgConnection,
         ) -> anyhow::Result<u64> {
-            let result = sqlx::query_file!(
+            let changed = count_changes(set_all, &mut *connection).await?;
+            // Re-imports of known pulls are common; leave those lists untouched.
+            if changed == 0 {
+                return Ok(0);
+            }
+            sqlx::query_file!(
                 $sql,
                 &set_all.id,
                 &set_all.uid,
@@ -194,7 +199,33 @@ macro_rules! pool_fn {
             .execute(&mut *connection)
             .await?;
 
-            Ok(result.rows_affected())
+            Ok(changed)
+        }
+    };
+    (count_changes, $sql:literal, $item_column:ident) => {
+        /// Counts pulls the next set_all will insert or upgrade, locking the UIDs' lists.
+        /// Array columns cannot carry item FKs, so an item missing from the catalog fails here.
+        async fn count_changes(
+            set_all: &SetAll,
+            connection: &mut PgConnection,
+        ) -> anyhow::Result<u64> {
+            let row = sqlx::query_file!(
+                $sql,
+                &set_all.id,
+                &set_all.uid,
+                &set_all.character as &[Option<i32>],
+                &set_all.light_cone as &[Option<i32>],
+                &set_all.timestamp as &[DateTime<Utc>],
+                &set_all.official,
+            )
+            .fetch_one(&mut *connection)
+            .await?;
+            anyhow::ensure!(
+                row.unknown_items == 0,
+                "{} pulls reference items missing from the catalog",
+                row.unknown_items
+            );
+            Ok(row.count as u64)
         }
     };
     (get_by_uid, $sql:literal, $item_column:ident) => {
@@ -305,6 +336,7 @@ pub async fn get_count_by_uid_by_pool(kind:crate::GachaType,uid:i32,pool:&PgPool
 }
 pool_registry! {
 standard => Standard, character {
+count_changes: "sql/warps/standard/count_changes.sql",
 set_all: "sql/warps/standard/set_all.sql",
 get_by_uid: "sql/warps/standard/get_by_uid.sql",
 get_infos_by_uid: "sql/warps/standard/get_infos.sql",
@@ -315,6 +347,7 @@ delete_all: "sql/warps/standard/delete_all.sql",
 delete_unofficial: "sql/warps/standard/delete_unofficial.sql",
 },
 special => Special, character {
+count_changes: "sql/warps/special/count_changes.sql",
 set_all: "sql/warps/special/set_all.sql",
 get_by_uid: "sql/warps/special/get_by_uid.sql",
 get_infos_by_uid: "sql/warps/special/get_infos.sql",
@@ -325,6 +358,7 @@ delete_all: "sql/warps/special/delete_all.sql",
 delete_unofficial: "sql/warps/special/delete_unofficial.sql",
 },
 lc => Lc, character {
+count_changes: "sql/warps/lc/count_changes.sql",
 set_all: "sql/warps/lc/set_all.sql",
 get_by_uid: "sql/warps/lc/get_by_uid.sql",
 get_infos_by_uid: "sql/warps/lc/get_infos.sql",
@@ -335,6 +369,7 @@ delete_all: "sql/warps/lc/delete_all.sql",
 delete_unofficial: "sql/warps/lc/delete_unofficial.sql",
 },
 collab => Collab, character {
+count_changes: "sql/warps/collab/count_changes.sql",
 set_all: "sql/warps/collab/set_all.sql",
 get_by_uid: "sql/warps/collab/get_by_uid.sql",
 get_infos_by_uid: "sql/warps/collab/get_infos.sql",
@@ -345,6 +380,7 @@ delete_all: "sql/warps/collab/delete_all.sql",
 delete_unofficial: "sql/warps/collab/delete_unofficial.sql",
 },
 collab_lc => CollabLc, character {
+count_changes: "sql/warps/collab_lc/count_changes.sql",
 set_all: "sql/warps/collab_lc/set_all.sql",
 get_by_uid: "sql/warps/collab_lc/get_by_uid.sql",
 get_infos_by_uid: "sql/warps/collab_lc/get_infos.sql",
@@ -355,6 +391,7 @@ delete_all: "sql/warps/collab_lc/delete_all.sql",
 delete_unofficial: "sql/warps/collab_lc/delete_unofficial.sql",
 },
 departure => Departure, character {
+count_changes: "sql/warps/departure/count_changes.sql",
 set_all: "sql/warps/departure/set_all.sql",
 get_by_uid: "sql/warps/departure/get_by_uid.sql",
 get_count_by_uid: "sql/warps/departure/get_count_by_uid.sql",
@@ -462,10 +499,10 @@ mod collection_count_tests {
         ] {
             // Every item appears repeatedly in every pool; another UID must not add copies.
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "INSERT INTO {table}(uid, id, character, light_cone, timestamp, official)
-                 SELECT uid, i, CASE WHEN i % 4 < 2 THEN 1 + i % 4 END,
-                    CASE WHEN i % 4 >= 2 THEN 1 + i % 4 END, now(), i % 2 = 0
-                 FROM mihomo CROSS JOIN generate_series(1, 600) i"
+                "INSERT INTO {table}(uid, ids, characters, light_cones, timestamps, officials)
+                 SELECT uid, array_agg(i ORDER BY i), array_agg(CASE WHEN i % 4 < 2 THEN 1 + i % 4 END ORDER BY i),
+                    array_agg(CASE WHEN i % 4 >= 2 THEN 1 + i % 4 END ORDER BY i), array_agg(now()), array_agg(i % 2 = 0 ORDER BY i)
+                 FROM mihomo CROSS JOIN generate_series(1, 600) i GROUP BY uid"
             )))
             .execute(&pool)
             .await

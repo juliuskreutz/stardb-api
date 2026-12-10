@@ -1,7 +1,7 @@
 SELECT
-    min(timestamp)
+    min(p.timestamp)
 FROM
-    gi_wishes_weapon
+    gi_wishes_weapon AS l
+    CROSS JOIN LATERAL unnest(l.timestamps) AS p (timestamp)
 WHERE
-    uid = $1;
-
+    l.uid = $1;
