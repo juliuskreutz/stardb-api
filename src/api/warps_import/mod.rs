@@ -392,10 +392,12 @@ fn gacha_log_url(gacha_type: GachaType, original_url: &Url) -> Result<Url, url::
         )
     });
 
-    let api_name = if original_url.path().contains("/hkrpg_gacha_record/") {
-        "hkrpg_gacha_record"
-    } else {
+    let api_name = if original_url.path().contains("/gacha_record/")
+        && !original_url.path().contains("/hkrpg_gacha_record/")
+    {
         "gacha_record"
+    } else {
+        "hkrpg_gacha_record"
     };
 
     let mut url = Url::parse(&format!(
