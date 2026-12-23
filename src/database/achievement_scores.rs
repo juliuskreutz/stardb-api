@@ -1,4 +1,10 @@
-//! Achievement ranks are read models; timestamp writes avoid the expensive ranked join.
+//! Achievement ranks come from an in-memory list, as ranking every player per request is slow.
+
+use std::{
+    cmp::Reverse,
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -15,12 +21,72 @@ pub struct DbScoreAchievement {
     pub signature: String,
     pub avatar_icon: String,
     pub achievement_count: i32,
+    pub timestamp: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 pub struct DbScoreAchievementWrite {
     pub uid: i32,
     pub timestamp: DateTime<Utc>,
+}
+
+static RANKS: RwLock<Option<Arc<Ranks>>> = RwLock::new(None);
+
+/// Sorts best first: most achievements, then whoever got there first.
+type RankKey = (Reverse<i32>, DateTime<Utc>);
+
+/// Every scored player, best first.
+#[derive(Default)]
+struct Ranks {
+    global: Vec<(RankKey, i32)>,
+    regional: HashMap<String, Vec<(RankKey, i32)>>,
+}
+
+impl Ranks {
+    async fn load(pool: &PgPool) -> Result<Self> {
+        let rows: Vec<(i32, String, i32, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT uid, region, achievement_count, timestamp
+             FROM scores_achievement NATURAL JOIN mihomo
+             ORDER BY achievement_count DESC, timestamp, uid",
+        )
+        .fetch_all(pool)
+        .await?;
+        let mut ranks = Self::default();
+        for (uid, region, achievement_count, timestamp) in rows {
+            let entry = ((Reverse(achievement_count), timestamp), uid);
+            ranks.global.push(entry);
+            ranks.regional.entry(region).or_default().push(entry);
+        }
+        Ok(ranks)
+    }
+
+    fn list(&self, region: Option<&str>) -> &[(RankKey, i32)] {
+        match region {
+            Some(region) => self.regional.get(region).map_or(&[], Vec::as_slice),
+            None => &self.global,
+        }
+    }
+
+    /// One more than the number of players strictly ahead, so ties share a rank.
+    fn rank(&self, region: Option<&str>, key: RankKey) -> i64 {
+        self.list(region).partition_point(|(other, _)| *other < key) as i64 + 1
+    }
+}
+
+/// Replace the in-memory ranks; on failure the previous ones stay in use.
+pub async fn refresh_ranks(pool: &PgPool) -> Result<()> {
+    let ranks = Arc::new(Ranks::load(pool).await?);
+    *RANKS.write().unwrap() = Some(ranks);
+    Ok(())
+}
+
+async fn ranks(pool: &PgPool) -> Result<Arc<Ranks>> {
+    let loaded = RANKS.read().unwrap().clone();
+    match loaded {
+        Some(ranks) => Ok(ranks),
+        // Only in tests: the server loads the ranks before it accepts requests.
+        None => Ok(Arc::new(Ranks::load(pool).await?)),
+    }
 }
 
 /// Upsert the score timestamp without running a ranked read; profile fields remain in mihomo.
@@ -45,7 +111,8 @@ pub async fn get_refresh_uids(limit: i64, offset: i64, pool: &PgPool) -> Result<
     .await?)
 }
 
-/// Rank the complete score population before applying region/name filters and pagination.
+/// List players by rank, or by name similarity when searching. Players and their order can be a
+/// minute old, their data is current.
 pub async fn get(
     region: Option<&str>,
     query: Option<&str>,
@@ -53,40 +120,76 @@ pub async fn get(
     offset: Option<i64>,
     pool: &PgPool,
 ) -> Result<Vec<DbScoreAchievement>> {
-    Ok(sqlx::query_as!(
+    let ranks = ranks(pool).await?;
+    let uids = if let Some(query) = query {
+        sqlx::query_scalar!(
+            "
+            SELECT
+                uid
+            FROM
+                scores_achievement
+            NATURAL JOIN
+                mihomo
+            WHERE
+                ($1::TEXT IS NULL OR region = $1)
+            AND
+                LOWER(name) LIKE '%' || LOWER($2) || '%'
+            ORDER BY
+                LEVENSHTEIN(name, $2), achievement_count DESC, timestamp, uid
+            LIMIT
+                $3
+            OFFSET
+                $4
+            ",
+            region,
+            query,
+            limit,
+            offset,
+        )
+        .fetch_all(pool)
+        .await?
+    } else {
+        ranks
+            .list(region)
+            .iter()
+            .skip(offset.unwrap_or(0).try_into()?)
+            .take(limit.map_or(Ok(usize::MAX), usize::try_from)?)
+            .map(|(_, uid)| *uid)
+            .collect()
+    };
+    get_by_uids(&uids, &ranks, pool).await
+}
+
+/// Read players in the order of `uids`, ranking their current scores.
+async fn get_by_uids(
+    uids: &[i32],
+    ranks: &Ranks,
+    pool: &PgPool,
+) -> Result<Vec<DbScoreAchievement>> {
+    let mut scores = sqlx::query_as!(
         DbScoreAchievement,
         "
         SELECT
-            global_rank AS \"global_rank!\", regional_rank AS \"regional_rank!\", uid, region, name, level, signature, avatar_icon, achievement_count, updated_at
+            0::INT8 AS \"global_rank!\", 0::INT8 AS \"regional_rank!\", uid AS \"uid!\", region, name, level, signature, avatar_icon, achievement_count, timestamp, updated_at
         FROM
-            (
-                SELECT
-                    RANK() OVER (ORDER BY achievement_count DESC, timestamp) global_rank,
-                    RANK() OVER (PARTITION BY region ORDER BY achievement_count DESC, timestamp) regional_rank,
-                    *
-                FROM
-                    scores_achievement
-                NATURAL JOIN
-                    mihomo
-            ) ranked
-        WHERE
-            ($1::TEXT IS NULL OR region = $1)
-        AND
-            ($2::TEXT IS NULL OR LOWER(name) LIKE '%' || LOWER($2) || '%')
+            UNNEST($1::INT4[]) WITH ORDINALITY AS wanted(uid, position)
+        NATURAL JOIN
+            scores_achievement
+        NATURAL JOIN
+            mihomo
         ORDER BY
-            (CASE WHEN $2 IS NOT NULL THEN LEVENSHTEIN(name, $2) ELSE global_rank END)
-        LIMIT
-            $3
-        OFFSET
-            $4
+            position
         ",
-        region,
-        query,
-        limit,
-        offset,
+        uids,
     )
     .fetch_all(pool)
-    .await?)
+    .await?;
+    for score in &mut scores {
+        let key = (Reverse(score.achievement_count), score.timestamp);
+        score.global_rank = ranks.rank(None, key);
+        score.regional_rank = ranks.rank(Some(&score.region), key);
+    }
+    Ok(scores)
 }
 
 /// Counts of ranked players, the same population [`get`] lists. Profiles without an achievement
@@ -142,31 +245,9 @@ pub async fn count(region: Option<&str>, query: Option<&str>, pool: &PgPool) -> 
     .unwrap())
 }
 
-/// Read one UID with ranks calculated across the whole population; return None when absent.
+/// Read one UID with its current ranks; return None when absent.
 pub async fn get_by_uid(uid: i32, pool: &PgPool) -> Result<Option<DbScoreAchievement>> {
-    Ok(sqlx::query_as!(
-        DbScoreAchievement,
-        "
-        SELECT
-            global_rank AS \"global_rank!\", regional_rank AS \"regional_rank!\", uid, region, name, level, signature, avatar_icon, achievement_count, updated_at
-        FROM
-            (
-                SELECT
-                    RANK() OVER (ORDER BY achievement_count DESC, timestamp) global_rank,
-                    RANK() OVER (PARTITION BY region ORDER BY achievement_count DESC, timestamp) regional_rank,
-                    *
-                FROM
-                    scores_achievement
-                NATURAL JOIN
-                    mihomo
-            ) ranked
-        WHERE
-            uid = $1
-        ",
-        uid,
-    )
-    .fetch_optional(pool)
-    .await?)
+    Ok(get_by_uids(&[uid], &*ranks(pool).await?, pool).await?.pop())
 }
 
 #[derive(Default)]
@@ -226,17 +307,26 @@ mod refresh_tests {
             assert_eq!(get_refresh_uids(100, offset, &pool).await.unwrap(), old);
         }
         // Exact peers now have a defined UID order for refresh only.
-        sqlx::query("UPDATE mihomo SET achievement_count = 20000 WHERE uid IN (1, 2, 3)")
+        sqlx::query("UPDATE mihomo SET achievement_count = 20000 WHERE uid IN (1, 2, 3, 4)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE scores_achievement SET timestamp = '2026-01-02' WHERE uid = 4")
             .execute(&pool)
             .await
             .unwrap();
         assert_eq!(get_refresh_uids(2, 0, &pool).await.unwrap(), vec![1, 2]);
         assert_eq!(get_refresh_uids(1, 2, &pool).await.unwrap(), vec![3]);
-        for uid in [1, 2, 3] {
-            assert_eq!(
-                get_by_uid(uid, &pool).await.unwrap().unwrap().global_rank,
-                1
-            );
+        // 1 to 3 tie, 4 has the same count but later, 5 has fewer. Odd UIDs are eu, even ones na.
+        for (uid, ranks) in [
+            (1, (1, 1)),
+            (2, (1, 1)),
+            (3, (1, 1)),
+            (4, (4, 2)),
+            (5, (5, 3)),
+        ] {
+            let score = get_by_uid(uid, &pool).await.unwrap().unwrap();
+            assert_eq!((score.global_rank, score.regional_rank), ranks);
         }
     }
 }

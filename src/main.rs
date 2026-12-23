@@ -326,6 +326,7 @@ async fn async_main() -> anyhow::Result<()> {
         .connect(&env::var("DATABASE_URL")?)
         .await?;
     sqlx::migrate!().run(&pool).await?;
+    update::achievement_ranks::spawn(pool.clone()).await?;
     if app_config.enable_update_hsr_achievements_percent {
         update::achievements_percent::spawn(pool.clone()).await;
     }

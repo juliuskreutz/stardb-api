@@ -1,5 +1,6 @@
 //! Background refresh entry points and a shared driver with completion-based retry delays.
 
+pub mod achievement_ranks;
 pub mod achievements_percent;
 pub mod dimbreath;
 pub mod enka_data;
