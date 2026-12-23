@@ -5,7 +5,7 @@ use actix_web::{delete, put, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database};
+use crate::{api::ApiResult, database, profiles};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -38,13 +38,17 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     )
 )]
 #[put("/api/users/me/gi/uids/{uid}")]
-/// Adds an unverified public GI connection, preserving any existing connection.
-/// The profile must already satisfy database foreign-key requirements; errors propagate.
+/// Adds an unverified public GI connection after validating the UID range, preserving any
+/// existing connection. Creates the profile the connection references; errors propagate.
 async fn put_user_gi_uid(
     SessionUser(username): SessionUser,
     uid: web::Path<i32>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
+    if *uid < 100_000_000 {
+        return Ok(HttpResponse::BadRequest().finish());
+    }
+
     if database::gi::connections::get_by_uid_and_username(*uid, &username, &pool)
         .await
         .is_ok()
@@ -59,6 +63,7 @@ async fn put_user_gi_uid(
         private: false,
     };
 
+    profiles::gi::ensure_row(*uid, &pool).await?;
     database::gi::connections::set(&connection, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())

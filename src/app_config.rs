@@ -21,6 +21,9 @@ pub struct AppConfig {
     pub enable_update_dimbreath_gi: bool,
 
     #[serde(default = "default_true")]
+    pub enable_update_enka_data: bool,
+
+    #[serde(default = "default_true")]
     pub enable_update_star_rail_res: bool,
 
     #[serde(default = "default_true")]

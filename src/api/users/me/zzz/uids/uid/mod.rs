@@ -5,7 +5,7 @@ use actix_web::{delete, put, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database};
+use crate::{api::ApiResult, database, profiles};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -59,7 +59,7 @@ async fn put_user_zzz_uid(
         private: false,
     };
 
-    database::zzz::uids::set(&database::zzz::uids::DbUid { uid: *uid }, &pool).await?;
+    profiles::zzz::ensure_row(*uid, &pool).await?;
     database::zzz::connections::set(&connection, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())

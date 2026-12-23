@@ -3789,6 +3789,7 @@ dependencies = [
  "flate2",
  "futures",
  "image",
+ "indexmap",
  "lazy_static",
  "lettre",
  "pkcs8",

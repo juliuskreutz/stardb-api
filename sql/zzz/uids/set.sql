@@ -1,5 +1,8 @@
-INSERT INTO zzz_uids (uid)
-    VALUES ($1)
+INSERT INTO zzz_uids (uid, name)
+    VALUES ($1, $2)
 ON CONFLICT (uid)
-    DO NOTHING;
+    DO UPDATE SET
+        name = EXCLUDED.name
+    WHERE
+        EXCLUDED.name <> '';
 

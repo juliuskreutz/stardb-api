@@ -285,7 +285,7 @@ mod gacha_security {
                 .execute(&pool)
                 .await
                 .expect("GI profile inserts");
-            sqlx::query("INSERT INTO zzz_uids (uid) VALUES ($1)")
+            sqlx::query("INSERT INTO zzz_uids (uid, name) VALUES ($1, 'test')")
                 .bind(uid)
                 .execute(&pool)
                 .await

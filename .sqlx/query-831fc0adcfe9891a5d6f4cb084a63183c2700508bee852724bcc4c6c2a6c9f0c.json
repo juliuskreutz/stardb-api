@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mihomo (uid, region, name, level, signature, avatar_icon, achievement_count, updated_at)\n    VALUES ($1, $2, '', 0, '', '', 0, to_timestamp(0))\nON CONFLICT (uid)\n    DO NOTHING;\n\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "831fc0adcfe9891a5d6f4cb084a63183c2700508bee852724bcc4c6c2a6c9f0c"
+}

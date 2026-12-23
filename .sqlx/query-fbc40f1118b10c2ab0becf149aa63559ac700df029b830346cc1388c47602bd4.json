@@ -13,6 +13,17 @@
             "name": "uid"
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "zzz_uids",
+            "name": "name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -21,6 +32,7 @@
       ]
     },
     "nullable": [
+      false,
       false
     ]
   },

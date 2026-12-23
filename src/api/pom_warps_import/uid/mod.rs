@@ -5,7 +5,7 @@ use chrono::NaiveDateTime;
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, mihomo, GachaType};
+use crate::{api::ApiResult, database, profiles::hsr, GachaType};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -92,7 +92,7 @@ async fn post_pom_warps_import(
         return Ok(HttpResponse::Forbidden().finish());
     }
 
-    mihomo::ensure_row(uid, &pool).await?;
+    hsr::ensure_row(uid, &pool).await?;
 
     let timestamp_offset = chrono::Duration::hours(match uid.to_string().chars().next() {
         Some('6') => -5,

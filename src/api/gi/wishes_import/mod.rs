@@ -8,7 +8,6 @@ use actix_session::Session;
 use actix_web::{post, rt, web, HttpResponse, Responder};
 use chrono::{FixedOffset, NaiveDateTime};
 use futures::lock::Mutex;
-use reqwest::header;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
@@ -23,7 +22,7 @@ use crate::{
         },
         validate_import_url, ApiResult,
     },
-    database, GiGachaType,
+    database, profiles, GiGachaType,
 };
 
 #[derive(OpenApi)]
@@ -199,24 +198,8 @@ async fn post_gi_wishes_import(
         return Ok(HttpResponse::Ok().json(WishesImport { uid, job_id }));
     }
 
-    // Enka is only used to populate a display name. The import can continue without it.
-    let name = match reqwest::Client::new()
-        .get(format!("https://enka.network/api/uid/{uid}?info"))
-        .header(header::USER_AGENT, "stardb")
-        .send()
-        .await
-    {
-        Ok(response) => match response.json::<serde_json::Value>().await {
-            Ok(json) => json["playerInfo"]["nickname"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
-            Err(_) => String::new(),
-        },
-        Err(_) => String::new(),
-    };
-
-    database::gi::profiles::set(&database::gi::profiles::DbProfile { uid, name }, &pool).await?;
+    // The display name is looked up while the import runs.
+    profiles::gi::refresh_row(uid, &pool).await?;
     if let Ok(Some(username)) = session.get::<String>("username") {
         let connection = database::gi::connections::DbConnection {
             uid,

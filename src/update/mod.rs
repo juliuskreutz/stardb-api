@@ -2,6 +2,7 @@
 
 pub mod achievements_percent;
 pub mod dimbreath;
+pub mod enka_data;
 pub mod gi_achievements_percent;
 pub mod scores;
 pub mod signals_stats;
@@ -36,7 +37,7 @@ pub fn spawn_periodic<F, Fut>(
                 }
                 Err(e) => {
                     error!(
-                        "{label} update failed with {e} in {}s",
+                        "{label} update failed with {e:#} in {}s",
                         start.elapsed().as_secs_f64()
                     );
                     retry

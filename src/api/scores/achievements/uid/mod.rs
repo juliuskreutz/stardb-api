@@ -4,7 +4,8 @@ use utoipa::OpenApi;
 
 use crate::{
     api::{scores::achievements::ScoreAchievement, ApiResult, LanguageParams},
-    database, mihomo,
+    database,
+    profiles::hsr,
 };
 
 #[derive(OpenApi)]
@@ -57,13 +58,13 @@ async fn get_score_achievement(
     )
 )]
 #[put("/api/scores/achievements/{uid}")]
-/// Attempt a mihomo refresh before reading the ranked score; return 404 if it remains unavailable.
+/// Attempt a profile refresh before reading the ranked score; return 404 if it remains unavailable.
 async fn put_score_achievement(
     uid: web::Path<i32>,
     language_param: web::Query<LanguageParams>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let _ = mihomo::update_and_get(*uid, language_param.lang, &pool).await?;
+    hsr::refresh(*uid, language_param.lang, &pool).await?;
 
     let Some(score) = database::achievement_scores::get_by_uid(*uid, &pool).await? else {
         return Ok(HttpResponse::NotFound().finish());

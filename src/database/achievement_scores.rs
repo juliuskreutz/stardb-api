@@ -175,7 +175,10 @@ pub struct DbScoreAchievementTimestamp {
 }
 
 /// Read the stored achievement count and tie-breaking timestamp; an absent joined row is an error.
-pub async fn get_timestamp_by_uid(uid: i32, pool: &PgPool) -> Result<DbScoreAchievementTimestamp> {
+pub async fn get_timestamp_by_uid(
+    uid: i32,
+    pool: &PgPool,
+) -> Result<Option<DbScoreAchievementTimestamp>> {
     Ok(sqlx::query_as!(
         DbScoreAchievementTimestamp,
         "
@@ -191,7 +194,7 @@ pub async fn get_timestamp_by_uid(uid: i32, pool: &PgPool) -> Result<DbScoreAchi
         ",
         uid,
     )
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await?)
 }
 

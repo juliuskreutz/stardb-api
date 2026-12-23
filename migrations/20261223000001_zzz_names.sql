@@ -1,0 +1,2 @@
+ALTER TABLE ONLY zzz_uids
+    ADD COLUMN name text NOT NULL DEFAULT '';
