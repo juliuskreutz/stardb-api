@@ -3,7 +3,7 @@ use actix_web::{post, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database};
+use crate::{api::ApiResult, database, gacha::imports};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -54,6 +54,7 @@ async fn post_delete_all_warps(
     database::warps::lc::delete_all(uid, &pool).await?;
     database::warps::collab::delete_all(uid, &pool).await?;
     database::warps::collab_lc::delete_all(uid, &pool).await?;
+    imports::recalculate_uid_in_transaction(imports::PullGame::Hsr, uid, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())
 }

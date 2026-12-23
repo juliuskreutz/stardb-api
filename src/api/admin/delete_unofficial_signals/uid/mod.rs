@@ -3,7 +3,7 @@ use actix_web::{post, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database};
+use crate::{api::ApiResult, database, gacha::imports};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -54,6 +54,7 @@ async fn post_delete_unofficial_signals(
     database::zzz::signals::w_engine::delete_unofficial(uid, &pool).await?;
     database::zzz::signals::exclusive_rescreening::delete_unofficial(uid, &pool).await?;
     database::zzz::signals::w_engine_reverberation::delete_unofficial(uid, &pool).await?;
+    imports::recalculate_uid_in_transaction(imports::PullGame::Zzz, uid, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())
 }

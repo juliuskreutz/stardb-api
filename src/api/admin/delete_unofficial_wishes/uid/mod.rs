@@ -3,7 +3,7 @@ use actix_web::{post, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database};
+use crate::{api::ApiResult, database, gacha::imports};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -53,6 +53,7 @@ async fn post_delete_unofficial_wishes(
     database::gi::wishes::character::delete_unofficial(uid, &pool).await?;
     database::gi::wishes::weapon::delete_unofficial(uid, &pool).await?;
     database::gi::wishes::chronicled::delete_unofficial(uid, &pool).await?;
+    imports::recalculate_uid_in_transaction(imports::PullGame::Gi, uid, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())
 }
