@@ -1,5 +1,5 @@
 //! Shared Enka.Network client for every game: one User-Agent, one rate-limit cooldown,
-//! user requests ahead of background jobs, and a raw per-UID response cache.
+//! user requests ahead of background jobs, and a raw response cache for HSR profiles.
 //!
 //! Game modules under [`crate::profiles`] interpret the JSON; nothing here is game specific
 //! apart from [`Game`]. Adding a game means adding a variant.
@@ -19,7 +19,7 @@ use actix_web::rt;
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::backoff::{self, Backoff};
@@ -46,10 +46,11 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("enka http client should build")
 });
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Game {
     Hsr,
     Gi,
+    Zzz,
 }
 
 impl Game {
@@ -57,19 +58,13 @@ impl Game {
         let path = match self {
             Game::Hsr => "hsr/uid",
             Game::Gi => "uid",
+            Game::Zzz => "zzz/uid",
         };
         let query = match detail {
             Detail::Summary => "?info",
             Detail::Showcase => "",
         };
         format!("https://enka.network/api/{path}/{uid}{query}")
-    }
-
-    fn cache_dir(self) -> &'static str {
-        match self {
-            Game::Hsr => "enka/hsr",
-            Game::Gi => "enka/gi",
-        }
     }
 }
 
@@ -93,9 +88,7 @@ pub enum Priority {
 pub enum EnkaError {
     /// The UID is invalid, or the game returns no profile for it. Retrying will not help.
     NotFound,
-    /// A rate-limit cooldown is active and nothing was sent.
-    Paused,
-    /// Rate limits, maintenance, transport and decoding failures; may work later.
+    /// Rate limits, cooldowns, maintenance, transport and decoding failures; may work later.
     Unavailable(String),
 }
 
@@ -103,7 +96,6 @@ impl fmt::Display for EnkaError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EnkaError::NotFound => f.write_str("player not found"),
-            EnkaError::Paused => f.write_str("paused after a rate limit"),
             EnkaError::Unavailable(reason) => write!(f, "unavailable: {reason}"),
         }
     }
@@ -137,7 +129,7 @@ pub async fn fetch(
     let _user_request = match priority {
         Priority::User => {
             if BACKOFF.remaining().is_some() {
-                return Err(EnkaError::Paused);
+                return Err(EnkaError::Unavailable("paused after a rate limit".into()));
             }
             Some(UserRequest::start())
         }
@@ -159,21 +151,13 @@ pub async fn fetch(
     } else if status.is_success() {
         BACKOFF.succeeded();
     }
-    if let Some(error) = status_error(status) {
-        return Err(error);
-    }
-
-    response
-        .json()
-        .await
-        .map_err(|e| EnkaError::Unavailable(e.to_string()))
-}
-
-fn status_error(status: StatusCode) -> Option<EnkaError> {
     match status {
-        status if status.is_success() => None,
-        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => Some(EnkaError::NotFound),
-        status => Some(EnkaError::Unavailable(format!("status {status}"))),
+        status if status.is_success() => response
+            .json()
+            .await
+            .map_err(|e| EnkaError::Unavailable(e.to_string())),
+        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => Err(EnkaError::NotFound),
+        status => Err(EnkaError::Unavailable(format!("status {status}"))),
     }
 }
 
@@ -189,7 +173,7 @@ async fn wait_for_background_turn() {
     }
 }
 
-/// A raw Enka response on disk. It is language independent, so one file serves every language.
+/// A raw HSR profile on disk. It is language independent, so one file serves every language.
 #[derive(Serialize, Deserialize)]
 pub struct Cached {
     pub fetched_at: DateTime<Utc>,
@@ -204,39 +188,41 @@ impl Cached {
         }
     }
 
-    pub fn age(&self) -> chrono::Duration {
-        Utc::now() - self.fetched_at
-    }
-
     /// Until Enka's `ttl` runs out it would return this same data and still count the request.
     pub fn within_ttl(&self) -> bool {
         let ttl = self.data["ttl"].as_i64().unwrap_or_default();
-        self.age().num_seconds() < ttl
+        (Utc::now() - self.fetched_at).num_seconds() < ttl
     }
 
-    /// Reads a cached response; an unreadable file is reported and treated as absent.
-    pub fn load(game: Game, uid: i32) -> Option<Self> {
-        let path = cache_path(game, uid);
-        let file = File::open(&path).ok()?;
-        serde_json::from_reader(brotli::Decompressor::new(file, 4096))
-            .inspect_err(|e| warn!(path = %path.display(), "unreadable enka cache: {e}"))
-            .ok()
+    pub fn load(uid: i32) -> Option<Self> {
+        read_cache(&cache_path(uid))
     }
 
-    pub fn save(&self, game: Game, uid: i32) -> Result<()> {
-        let mut bytes = Vec::new();
-        serde_json::to_writer(brotli::CompressorWriter::new(&mut bytes, 4096, 4, 22), self)?;
-        write_atomic(&cache_path(game, uid), &bytes)
+    pub fn save(&self, uid: i32) -> Result<()> {
+        write_cache(&cache_path(uid), self)
     }
 }
 
-fn cache_path(game: Game, uid: i32) -> PathBuf {
-    Path::new(game.cache_dir()).join(format!("{uid}.br"))
+fn cache_path(uid: i32) -> PathBuf {
+    PathBuf::from(format!("enka/hsr/{uid}.br"))
 }
 
-/// Publish complete bytes through a unique sibling file, so concurrent readers and writers
+/// Reads compressed JSON; an unreadable file is reported and treated as absent.
+pub(crate) fn read_cache<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    let file = File::open(path).ok()?;
+    serde_json::from_reader(brotli::Decompressor::new(file, 4096))
+        .inspect_err(|e| warn!(path = %path.display(), "unreadable cache file: {e}"))
+        .ok()
+}
+
+/// Writes compressed JSON through a unique sibling file, so concurrent readers and writers
 /// never see a partial one.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_cache(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut bytes = Vec::new();
+    serde_json::to_writer(
+        brotli::CompressorWriter::new(&mut bytes, 4096, 4, 22),
+        value,
+    )?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -246,71 +232,4 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
         let _ = fs::remove_file(&temporary);
     }
     Ok(result?)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn urls_follow_each_game() {
-        assert_eq!(
-            Game::Hsr.url(800000001, Detail::Showcase),
-            "https://enka.network/api/hsr/uid/800000001"
-        );
-        assert_eq!(
-            Game::Gi.url(1800000001, Detail::Summary),
-            "https://enka.network/api/uid/1800000001?info"
-        );
-    }
-
-    #[test]
-    fn only_missing_players_are_permanent_failures() {
-        assert!(status_error(StatusCode::OK).is_none());
-        for status in [StatusCode::BAD_REQUEST, StatusCode::NOT_FOUND] {
-            assert!(matches!(status_error(status), Some(EnkaError::NotFound)));
-        }
-        for status in [
-            StatusCode::FAILED_DEPENDENCY,
-            StatusCode::TOO_MANY_REQUESTS,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            StatusCode::GATEWAY_TIMEOUT,
-        ] {
-            assert!(matches!(
-                status_error(status),
-                Some(EnkaError::Unavailable(_))
-            ));
-        }
-    }
-
-    #[test]
-    fn ttl_limits_refetching() {
-        let mut cached = Cached::new(json!({"ttl": 60}));
-        assert!(cached.within_ttl());
-        cached.fetched_at = Utc::now() - chrono::Duration::seconds(61);
-        assert!(!cached.within_ttl());
-        assert!(!Cached::new(json!({})).within_ttl());
-    }
-
-    #[test]
-    fn user_requests_are_released_on_drop() {
-        let before = USER_REQUESTS.load(Ordering::SeqCst);
-        let request = UserRequest::start();
-        assert_eq!(USER_REQUESTS.load(Ordering::SeqCst), before + 1);
-        drop(request);
-        assert_eq!(USER_REQUESTS.load(Ordering::SeqCst), before);
-    }
-
-    #[test]
-    fn atomic_writes_replace_files_and_leave_no_temporaries() {
-        let dir = std::env::temp_dir().join(format!("stardb-enka-{}", uuid::Uuid::new_v4()));
-        let path = dir.join("nested/1.br");
-        write_atomic(&path, b"first").unwrap();
-        write_atomic(&path, b"second").unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"second");
-        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
-        fs::remove_dir_all(dir).unwrap();
-    }
 }

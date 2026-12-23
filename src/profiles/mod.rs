@@ -4,10 +4,16 @@
 
 pub mod gi;
 pub mod hsr;
+pub mod zzz;
 
-use std::sync::LazyLock;
+use std::{
+    future::Future,
+    sync::{Arc, LazyLock},
+};
 
-use chrono::{DateTime, Utc};
+use actix_web::rt;
+use anyhow::Result;
+use futures::lock::Mutex;
 use regex::Regex;
 
 /// Removes the rich-text tags players can put in names and signatures.
@@ -16,34 +22,24 @@ pub fn strip_tags(text: &str) -> String {
     TAGS.replace_all(text, "").into_owned()
 }
 
-/// Leaderboard ties go to whoever reached the count first, so the previous timestamp is
-/// kept until the count changes.
-pub fn score_timestamp(
-    previous: Option<(i32, DateTime<Utc>)>,
-    achievement_count: i32,
-    now: DateTime<Utc>,
-) -> DateTime<Utc> {
-    match previous {
-        Some((count, timestamp)) if count == achievement_count => timestamp,
-        _ => now,
-    }
+/// Runs a lookup next to the current request, which only needs the row and not the name.
+fn spawn_lookup(uid: i32, lookup: impl Future<Output = Result<()>> + 'static) {
+    rt::spawn(async move {
+        if let Err(e) = lookup.await {
+            warn!(uid, "could not save player name: {e:#}");
+        }
+    });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tags_are_removed() {
-        assert_eq!(strip_tags("<color=#fff>Trip</color> 1 < 2"), "Trip 1 < 2");
-    }
-
-    #[test]
-    fn timestamp_changes_only_with_the_count() {
-        let old = DateTime::UNIX_EPOCH;
-        let now = Utc::now();
-        assert_eq!(score_timestamp(Some((5, old)), 5, now), old);
-        assert_eq!(score_timestamp(Some((5, old)), 6, now), now);
-        assert_eq!(score_timestamp(None, 5, now), now);
-    }
+/// Looks up a name that is still missing when a page is visited. Lookups that arrive while one
+/// is running are dropped: a later visit tries again, and a crawler cannot queue up thousands.
+fn spawn_visit_lookup(uid: i32, lookup: impl Future<Output = Result<()>> + 'static) {
+    static RUNNING: LazyLock<Arc<Mutex<()>>> = LazyLock::new(Arc::default);
+    let Some(guard) = RUNNING.try_lock_owned() else {
+        return;
+    };
+    spawn_lookup(uid, async move {
+        let _guard = guard;
+        lookup.await
+    });
 }

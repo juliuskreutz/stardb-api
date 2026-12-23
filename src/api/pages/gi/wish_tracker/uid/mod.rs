@@ -15,7 +15,7 @@ use crate::{
         banner::{BannerCatalog, GuaranteeState, GuaranteedOutcome},
         imports::{PullItem, PullPool},
     },
-    GiGachaType,
+    profiles, GiGachaType,
 };
 
 #[derive(OpenApi)]
@@ -181,6 +181,9 @@ async fn get_wish_tracker(
         return Ok(HttpResponse::NotFound().finish());
     };
     let name = profile.name;
+    if name.is_empty() {
+        profiles::gi::spawn_name_lookup(uid, pool.get_ref().clone());
+    }
 
     let banner_catalog = BannerCatalog::from_gi(database::gi::banners::get_all(&pool).await?);
 

@@ -15,7 +15,7 @@ use crate::{
         banner::{BannerCatalog, GuaranteeState, GuaranteedOutcome},
         imports::{PullItem, PullPool},
     },
-    ZzzGachaType,
+    profiles, ZzzGachaType,
 };
 
 #[derive(OpenApi)]
@@ -94,6 +94,8 @@ impl TryFrom<database::zzz::signals::DbSignal> for Signal {
 
 #[derive(Serialize)]
 struct SignalTracker {
+    /// Empty while unknown.
+    name: String,
     standard: Signals,
     special: Signals,
     w_engine: Signals,
@@ -177,6 +179,13 @@ async fn get_signal_tracker(
     if forbidden {
         return Ok(HttpResponse::Forbidden().finish());
     }
+
+    // Unknown UIDs get an empty tracker, and only stored players are looked up.
+    let player = database::zzz::uids::get_by_uid(uid, &pool).await?;
+    if player.as_ref().is_some_and(|player| player.name.is_empty()) {
+        profiles::zzz::spawn_name_lookup(uid, pool.get_ref().clone());
+    }
+    let name = player.map(|player| player.name).unwrap_or_default();
 
     let language = language_params.lang;
     let banner_catalog = BannerCatalog::from_zzz(database::zzz::banners::get_all(&pool).await?);
@@ -278,6 +287,7 @@ async fn get_signal_tracker(
     .await?;
 
     let signal_tracker = SignalTracker {
+        name,
         standard,
         special,
         w_engine,

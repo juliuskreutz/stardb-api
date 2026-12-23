@@ -16,7 +16,7 @@ use crate::{
     mihomo, Language,
 };
 
-use super::{score_timestamp, strip_tags};
+use super::strip_tags;
 use convert::{PlayerInfo, Showcase};
 
 /// Cached profiles older than this are refreshed when read.
@@ -27,6 +27,7 @@ pub struct Summary {
     pub name: String,
     pub level: i32,
     pub signature: String,
+    /// Empty when the source did not tell; the stored icon is then kept.
     pub avatar_icon: String,
     /// None when the source left it out; the stored count is then kept.
     pub achievement_count: Option<i32>,
@@ -35,36 +36,35 @@ pub struct Summary {
 /// Returns the profile in Mihomo's format, refreshing a missing or day-old one first.
 /// When no source answers, the last known profile is returned, or None without one.
 pub async fn get(uid: i32, language: Language, pool: &PgPool) -> Result<Option<Value>> {
-    let cached = Cached::load(Game::Hsr, uid);
     let max_age = chrono::Duration::hours(MAX_CACHE_AGE_HOURS);
-    if let Some(cached) = cached.as_ref().filter(|cached| cached.age() < max_age) {
-        if let Some(profile) = render_or_warn(uid, cached, language).await {
-            return Ok(Some(profile));
-        }
+    match saved(uid, language).await {
+        Some((profile, updated_at)) if Utc::now() - updated_at < max_age => Ok(Some(profile)),
+        saved => Ok(refresh(uid, language, pool)
+            .await?
+            .or(saved.map(|(profile, _)| profile))),
     }
+}
 
-    if let Some(profile) = refresh(uid, language, pool).await? {
-        return Ok(Some(profile));
-    }
-
-    let stale_mihomo = mihomo::cached(uid, language);
-    if let Some(cached) = &cached {
-        let newer = stale_mihomo
+/// The newest saved profile and its time, whichever source it came from.
+async fn saved(uid: i32, language: Language) -> Option<(Value, DateTime<Utc>)> {
+    let mihomo = mihomo::cached(uid, language).map(|mihomo| (mihomo.json, mihomo.updated_at));
+    if let Some(enka) = Cached::load(uid) {
+        if mihomo
             .as_ref()
-            .is_none_or(|mihomo| mihomo.updated_at < cached.fetched_at);
-        if newer {
-            if let Some(profile) = render_or_warn(uid, cached, language).await {
-                return Ok(Some(profile));
+            .is_none_or(|(_, time)| *time < enka.fetched_at)
+        {
+            if let Some(profile) = render_or_warn(uid, &enka, language).await {
+                return Some((profile, enka.fetched_at));
             }
         }
     }
-    Ok(stale_mihomo.map(|mihomo| mihomo.json))
+    mihomo
 }
 
 /// Fetches a new profile, updating the cache and the leaderboard row. Returns None when no
 /// source has one; only database errors propagate.
 pub async fn refresh(uid: i32, language: Language, pool: &PgPool) -> Result<Option<Value>> {
-    if let Some(cached) = Cached::load(Game::Hsr, uid).filter(Cached::within_ttl) {
+    if let Some(cached) = Cached::load(uid).filter(Cached::within_ttl) {
         if let Some(profile) = render_or_warn(uid, &cached, language).await {
             return Ok(Some(profile));
         }
@@ -104,10 +104,10 @@ async fn accept(uid: i32, data: Value, language: Language, pool: &PgPool) -> Res
         }
     };
     let cached = Cached::new(data);
-    let summary = summarize(uid, &showcase.detail_info).await;
+    let summary = summarize(&showcase.detail_info).await;
     // Store the row first: a cached profile then always has one.
     store_summary(uid, summary, cached.fetched_at, pool).await?;
-    if let Err(e) = cached.save(Game::Hsr, uid) {
+    if let Err(e) = cached.save(uid) {
         warn!(uid, "could not cache enka profile: {e:#}");
     }
     Ok(render_or_warn(uid, &cached, language).await)
@@ -129,9 +129,6 @@ async fn render(uid: i32, cached: &Cached, language: Language) -> Result<Value> 
 
 /// Refreshes only the leaderboard row, waiting for Enka's rate limit and for users' requests.
 pub async fn refresh_summary(uid: i32, pool: &PgPool) -> Result<()> {
-    // Without the avatar index (before the first Enka data update) stored icons would be
-    // replaced by guesses, so do not start.
-    game_data::load(Language::En).await?;
     let data = match enka::fetch(Game::Hsr, uid, Detail::Summary, Priority::Background).await {
         Ok(data) => data,
         Err(EnkaError::NotFound) => {
@@ -141,59 +138,48 @@ pub async fn refresh_summary(uid: i32, pool: &PgPool) -> Result<()> {
         Err(e) => return Err(e.into()),
     };
     let showcase: Showcase = serde_json::from_value(data)?;
-    let summary = summarize(uid, &showcase.detail_info).await;
+    let summary = summarize(&showcase.detail_info).await;
     store_summary(uid, summary, Utc::now(), pool).await
 }
 
-/// Makes sure the row that pulls and connections reference exists, with an empty stub when
-/// the player cannot be looked up.
+/// Creates the row that pulls and connections reference. An unknown player is looked up in the
+/// background; until then, or if nobody knows them, the row stays empty.
 pub async fn ensure_row(uid: i32, pool: &PgPool) -> Result<()> {
-    if database::mihomo::exists(uid, pool).await? {
+    let known = database::mihomo::get_one_by_uid(uid, pool).await?;
+    if known.is_some_and(|player| !player.name.is_empty()) {
         return Ok(());
     }
-    refresh(uid, Language::En, pool).await?;
-    if !database::mihomo::exists(uid, pool).await? {
-        database::mihomo::set(
-            &database::mihomo::DbMihomo {
-                uid,
-                region: region_for_uid(uid).to_string(),
-                ..Default::default()
-            },
-            pool,
-        )
-        .await?;
-    }
+    let region = region_for_uid(uid).to_string();
+    database::mihomo::create_empty(uid, &region, pool).await?;
+    let pool = pool.clone();
+    super::spawn_lookup(uid, async move {
+        refresh(uid, Language::En, &pool).await?;
+        Ok(())
+    });
     Ok(())
 }
 
-async fn summarize(uid: i32, info: &PlayerInfo) -> Summary {
+/// Looks up a missing name in the background, for the next visit.
+pub fn spawn_name_lookup(uid: i32, pool: PgPool) {
+    super::spawn_visit_lookup(uid, async move { refresh_summary(uid, &pool).await });
+}
+
+async fn summarize(info: &PlayerInfo) -> Summary {
     Summary {
         name: strip_tags(&info.nickname),
         level: info.level,
         signature: strip_tags(&info.signature),
-        avatar_icon: avatar_icon(uid, info.head_icon).await,
+        avatar_icon: avatar_icon(info.head_icon).await.unwrap_or_default(),
         achievement_count: info.record_info.achievement_count,
     }
 }
 
-/// Icon file names cannot be derived from the id (201302 is `1302.png`, 202006 is
-/// `IconHead_202006.png`). If the index lacks the id, a possibly outdated icon from the
-/// Mihomo cache beats a guess.
-async fn avatar_icon(uid: i32, head_icon: i32) -> String {
-    let indexed = match game_data::load(Language::En).await {
-        Ok(data) => data
-            .localized
-            .avatars
-            .get(&head_icon.to_string())
-            .map(|avatar| avatar.icon.clone()),
-        Err(e) => {
-            warn!("avatar index unavailable: {e:#}");
-            None
-        }
-    };
-    indexed
-        .or_else(|| Some(mihomo::cached(uid, Language::En)?.summary.avatar_icon))
-        .unwrap_or_else(|| format!("icon/avatar/{head_icon}.png"))
+/// Icon file names cannot be derived from the id: 201302 is `1302.png`, 202006 is
+/// `IconHead_202006.png`.
+async fn avatar_icon(head_icon: i32) -> Option<String> {
+    let data = game_data::load(Language::En).await.ok()?;
+    let avatar = data.localized.avatars.get(&head_icon.to_string())?;
+    Some(avatar.icon.clone())
 }
 
 async fn store_summary(
@@ -203,13 +189,10 @@ async fn store_summary(
     pool: &PgPool,
 ) -> Result<()> {
     let region = region_for_uid(uid);
-    let previous = database::achievement_scores::get_timestamp_by_uid(uid, pool)
-        .await
-        .ok()
-        .map(|score| (score.achievement_count, score.timestamp));
+    let previous = database::achievement_scores::get_timestamp_by_uid(uid, pool).await?;
     let achievement_count = summary
         .achievement_count
-        .or(previous.map(|(count, _)| count))
+        .or(previous.as_ref().map(|score| score.achievement_count))
         .unwrap_or_default();
     // Scores are stamped in the server's local time.
     let now = Utc::now()
@@ -218,7 +201,11 @@ async fn store_summary(
             Region::Eu => 1,
             Region::Asia | Region::Cn => 8,
         });
-    let timestamp = score_timestamp(previous, achievement_count, now);
+    // Leaderboard ties go to whoever reached the count first.
+    let timestamp = match previous {
+        Some(score) if score.achievement_count == achievement_count => score.timestamp,
+        _ => now,
+    };
 
     database::mihomo::set(
         &database::mihomo::DbMihomo {

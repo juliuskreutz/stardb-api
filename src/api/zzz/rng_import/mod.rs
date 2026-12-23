@@ -76,7 +76,7 @@ async fn post_rng_signals_import(
 
     let admin = database::admins::exists(&username, &pool).await?;
 
-    if !admin && database::zzz::uids::get_by_uid(uid, &pool).await.is_err() {
+    if !admin && database::zzz::uids::get_by_uid(uid, &pool).await?.is_none() {
         return Ok(HttpResponse::BadRequest().finish());
     }
 

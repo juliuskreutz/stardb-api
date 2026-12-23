@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO zzz_uids (uid, name)\n    VALUES ($1, $2)\nON CONFLICT (uid)\n    DO UPDATE SET\n        name = EXCLUDED.name\n    WHERE\n        EXCLUDED.name <> '';\n\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5bc1943d05762cffa9c15afbca9b00156bac1baadeff5450bfae3d7f0d060fed"
+}

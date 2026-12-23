@@ -5,19 +5,15 @@
 
 use std::{
     collections::HashMap,
-    fmt, fs,
-    marker::PhantomData,
-    path,
+    fs, path,
     sync::{Arc, LazyLock},
 };
 
 use actix_web::web;
 use anyhow::{Context, Result};
 use futures::lock::Mutex;
-use serde::{
-    de::{DeserializeOwned, MapAccess, Visitor},
-    Deserialize, Deserializer,
-};
+use indexmap::IndexMap;
+use serde::{de::DeserializeOwned, Deserialize};
 use strum::IntoEnumIterator;
 
 use crate::Language;
@@ -25,38 +21,10 @@ use crate::Language;
 /// Where the index files are kept: `shared`, and one folder per language.
 pub const INDEX_DIR: &str = "cache/enka_data/hsr";
 
-/// Names the revision the saved files come from; written last, so its presence means the
-/// set is complete.
+/// Names the revision the saved files come from.
 const REVISION_FILE: &str = "revision";
 
 pub type Index<T> = HashMap<String, T>;
-
-/// A JSON object in file order, which decides the order stats are listed in.
-pub struct Ordered<T>(pub Vec<(String, T)>);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct OrderedVisitor<T>(PhantomData<T>);
-
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for OrderedVisitor<T> {
-            type Value = Ordered<T>;
-
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("an object")
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut entries = Vec::new();
-                while let Some(entry) = map.next_entry()? {
-                    entries.push(entry);
-                }
-                Ok(Ordered(entries))
-            }
-        }
-
-        deserializer.deserialize_map(OrderedVisitor(PhantomData))
-    }
-}
 
 #[derive(Deserialize)]
 pub struct Growth {
@@ -66,8 +34,9 @@ pub struct Growth {
 
 #[derive(Deserialize)]
 pub struct Promotions {
-    /// One entry per ascension; keys are property fields such as `hp`.
-    pub values: Vec<Ordered<Growth>>,
+    /// One entry per ascension; keys are property fields such as `hp`, in the order stats
+    /// are listed in.
+    pub values: Vec<IndexMap<String, Growth>>,
 }
 
 #[derive(Deserialize)]
@@ -289,7 +258,7 @@ pub fn saved_revision(index_dir: &path::Path) -> Option<String> {
     fs::read_to_string(index_dir.join(REVISION_FILE)).ok()
 }
 
-/// Replaces the saved files with those in `source`; profiles use them from the next load on.
+/// Moves `source` in place of the saved files; profiles use it from the next load on.
 /// Every file must be readable first, so a format change upstream leaves the old set in place.
 pub async fn save(source: &path::Path, index_dir: &path::Path, revision: &str) -> Result<()> {
     read_shared(source)?;
@@ -297,89 +266,42 @@ pub async fn save(source: &path::Path, index_dir: &path::Path, revision: &str) -
         read_localized(source, language)?;
     }
 
-    let staged = index_dir.with_extension("new");
-    remove_dir(&staged)?;
-    let copy = |dir: &str, name: &str| -> Result<()> {
-        let file = format!("{dir}/{name}.json");
-        fs::create_dir_all(staged.join(dir))?;
-        fs::copy(source.join(&file), staged.join(&file)).with_context(|| file)?;
-        Ok(())
-    };
-    for name in SHARED_FILES {
-        copy(SHARED_DIR, name)?;
-    }
-    for language in Language::iter() {
-        for name in LOCALIZED_FILES {
-            copy(&language.to_string(), name)?;
-        }
-    }
-    fs::write(staged.join(REVISION_FILE), revision)?;
+    fs::write(source.join(REVISION_FILE), revision)?;
 
     let mut loaded = LOADED.lock().await;
-    remove_dir(index_dir)?;
-    fs::rename(&staged, index_dir)?;
+    if index_dir.exists() {
+        fs::remove_dir_all(index_dir)?;
+    }
+    fs::rename(source, index_dir)?;
     *loaded = Loaded::default();
     Ok(())
 }
 
-fn remove_dir(path: &path::Path) -> Result<()> {
-    if path.exists() {
-        fs::remove_dir_all(path)?;
-    }
-    Ok(())
-}
-
-const SHARED_DIR: &str = "shared";
-const SHARED_FILES: [&str; 7] = [
-    "character_ranks",
-    "character_skill_trees",
-    "character_promotions",
-    "light_cone_promotions",
-    "light_cone_ranks",
-    "relic_main_affixes",
-    "relic_sub_affixes",
-];
-const LOCALIZED_FILES: [&str; 9] = [
-    "characters",
-    "character_skills",
-    "light_cones",
-    "relics",
-    "relic_sets",
-    "properties",
-    "elements",
-    "paths",
-    "avatars",
-];
-
 fn read_shared(index_dir: &path::Path) -> Result<Shared> {
-    let dir = index_dir.join(SHARED_DIR);
-    let [ranks, skill_trees, promotions, light_cone_promotions, light_cone_ranks, main_affixes, sub_affixes] =
-        SHARED_FILES;
+    let dir = index_dir.join("shared");
     Ok(Shared {
-        ranks: read(&dir, ranks)?,
-        skill_trees: read(&dir, skill_trees)?,
-        promotions: read(&dir, promotions)?,
-        light_cone_promotions: read(&dir, light_cone_promotions)?,
-        light_cone_ranks: read(&dir, light_cone_ranks)?,
-        main_affixes: read(&dir, main_affixes)?,
-        sub_affixes: read(&dir, sub_affixes)?,
+        ranks: read(&dir, "character_ranks")?,
+        skill_trees: read(&dir, "character_skill_trees")?,
+        promotions: read(&dir, "character_promotions")?,
+        light_cone_promotions: read(&dir, "light_cone_promotions")?,
+        light_cone_ranks: read(&dir, "light_cone_ranks")?,
+        main_affixes: read(&dir, "relic_main_affixes")?,
+        sub_affixes: read(&dir, "relic_sub_affixes")?,
     })
 }
 
 fn read_localized(index_dir: &path::Path, language: Language) -> Result<Localized> {
     let dir = index_dir.join(language.to_string());
-    let [characters, skills, light_cones, relics, relic_sets, properties, elements, paths, avatars] =
-        LOCALIZED_FILES;
     Ok(Localized {
-        characters: read(&dir, characters)?,
-        skills: read(&dir, skills)?,
-        light_cones: read(&dir, light_cones)?,
-        relics: read(&dir, relics)?,
-        relic_sets: read(&dir, relic_sets)?,
-        properties: read(&dir, properties)?,
-        elements: read(&dir, elements)?,
-        paths: read(&dir, paths)?,
-        avatars: read(&dir, avatars)?,
+        characters: read(&dir, "characters")?,
+        skills: read(&dir, "character_skills")?,
+        light_cones: read(&dir, "light_cones")?,
+        relics: read(&dir, "relics")?,
+        relic_sets: read(&dir, "relic_sets")?,
+        properties: read(&dir, "properties")?,
+        elements: read(&dir, "elements")?,
+        paths: read(&dir, "paths")?,
+        avatars: read(&dir, "avatars")?,
     })
 }
 
@@ -389,17 +311,22 @@ fn read<T: DeserializeOwned>(dir: &path::Path, name: &str) -> Result<T> {
     serde_json::from_slice(&bytes).with_context(|| path.display().to_string())
 }
 
-/// Writes a complete, empty index.
 #[cfg(test)]
-pub fn write_empty_index(index: &path::Path) {
-    let write = |dir: &str, names: &[&str]| {
-        fs::create_dir_all(index.join(dir)).unwrap();
-        for name in names {
-            fs::write(index.join(dir).join(format!("{name}.json")), "{}").unwrap();
-        }
-    };
-    write(SHARED_DIR, &SHARED_FILES);
-    for language in Language::iter() {
-        write(&language.to_string(), &LOCALIZED_FILES);
+mod tests {
+    use super::*;
+
+    #[actix_web::test]
+    async fn unreadable_data_leaves_the_saved_files_in_place() {
+        let scratch = std::env::temp_dir().join(format!("stardb-enka-{}", uuid::Uuid::new_v4()));
+        let (source, index) = (scratch.join("source"), scratch.join("index"));
+        fs::create_dir_all(source.join("shared")).unwrap();
+        fs::write(source.join("shared/character_ranks.json"), "[1]").unwrap();
+        fs::create_dir_all(&index).unwrap();
+        fs::write(index.join(REVISION_FILE), "old").unwrap();
+
+        let error = save(&source, &index, "new").await.unwrap_err();
+        assert!(format!("{error:#}").contains("character_ranks.json"));
+        assert_eq!(saved_revision(&index).unwrap(), "old");
+        fs::remove_dir_all(scratch).unwrap();
     }
 }

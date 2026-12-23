@@ -21,7 +21,7 @@ use crate::{
         },
         validate_import_url, ApiResult,
     },
-    database, ZzzGachaType,
+    database, profiles, ZzzGachaType,
 };
 
 #[derive(OpenApi)]
@@ -191,7 +191,8 @@ async fn post_zzz_signals_import(
         return Ok(HttpResponse::Ok().json(SignalsImport { uid, job_id }));
     }
 
-    database::zzz::uids::set(&database::zzz::uids::DbUid { uid }, &pool).await?;
+    // The display name is looked up while the import runs.
+    profiles::zzz::refresh_row(uid, &pool).await?;
     if let Ok(Some(username)) = session.get::<String>("username") {
         let connection = database::zzz::connections::DbConnection {
             uid,

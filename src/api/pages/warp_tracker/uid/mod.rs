@@ -15,6 +15,7 @@ use crate::{
         banner::{BannerCatalog, GuaranteeState, GuaranteedOutcome},
         imports::{PullItem, PullPool},
     },
+    profiles::hsr,
     GachaType,
 };
 
@@ -182,6 +183,9 @@ async fn get_warp_tracker(
         return Ok(HttpResponse::NotFound().finish());
     };
     let name = mihomo.name;
+    if name.is_empty() {
+        hsr::spawn_name_lookup(uid, pool.get_ref().clone());
+    }
 
     let banner_catalog = BannerCatalog::from_hsr(database::banners::get_all(&pool).await?);
 

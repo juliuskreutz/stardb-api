@@ -2,7 +2,6 @@ use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-#[derive(Default)]
 pub struct DbMihomo {
     pub uid: i32,
     pub region: String,
@@ -42,11 +41,12 @@ pub async fn get_one_by_uid(uid: i32, pool: &PgPool) -> Result<Option<DbMihomo>>
     )
 }
 
-pub async fn exists(uid: i32, pool: &PgPool) -> Result<bool> {
-    Ok(sqlx::query_file!("sql/mihomo/exists.sql", uid)
-        .fetch_optional(pool)
-        .await?
-        .is_some())
+/// Adds a row for a player nobody has looked up yet; an existing row is left alone.
+pub async fn create_empty(uid: i32, region: &str, pool: &PgPool) -> Result<()> {
+    sqlx::query_file!("sql/mihomo/create_empty.sql", uid, region)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 pub async fn get_all_uids(pool: &PgPool) -> Result<Vec<i32>> {

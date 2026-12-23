@@ -198,16 +198,8 @@ async fn post_gi_wishes_import(
         return Ok(HttpResponse::Ok().json(WishesImport { uid, job_id }));
     }
 
-    // Enka is only used to populate a display name. The import can continue without it.
-    let name = match profiles::gi::nickname(uid).await {
-        Some(name) => name,
-        None => database::gi::profiles::get_by_uid(uid, &pool)
-            .await?
-            .map(|profile| profile.name)
-            .unwrap_or_default(),
-    };
-
-    database::gi::profiles::set(&database::gi::profiles::DbProfile { uid, name }, &pool).await?;
+    // The display name is looked up while the import runs.
+    profiles::gi::refresh_row(uid, &pool).await?;
     if let Ok(Some(username)) = session.get::<String>("username") {
         let connection = database::gi::connections::DbConnection {
             uid,

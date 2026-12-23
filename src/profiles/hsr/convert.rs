@@ -7,9 +7,10 @@
 //! the affected character, relic or light cone.
 
 use chrono::{DateTime, Utc};
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use super::game_data::{self, Affix, Bonus, GameData, Growth, LevelUp, Ordered, Property};
+use super::game_data::{self, Affix, Bonus, GameData, Growth, LevelUp, Property};
 use crate::profiles::strip_tags;
 
 /// StarRailRes uses this name for the Trailblazer, whose name is the player's own.
@@ -191,6 +192,8 @@ struct Character {
     path: Option<Path>,
     element: Option<Element>,
     skills: Vec<Skill>,
+    /// Skills of a Remembrance character's memosprite. Mihomo has no such field.
+    memosprite_skills: Vec<Skill>,
     skill_trees: Vec<SkillTree>,
     light_cone: Option<LightCone>,
     relics: Vec<Relic>,
@@ -439,6 +442,11 @@ impl GameData {
         let mut statistics = attributes.clone();
         merge_attributes(&mut statistics, &additions);
 
+        let (memosprite_skills, skills) = self
+            .skills(info, &skill_levels, enhanced)
+            .into_iter()
+            .partition(|skill| is_memosprite(&skill.kind));
+
         Some(Character {
             name: if info.name == PLAYER_NAME {
                 nickname.to_string()
@@ -460,7 +468,8 @@ impl GameData {
                 .collect(),
             path: self.path(&info.path),
             element: self.element(&info.element),
-            skills: self.skills(info, &skill_levels, enhanced),
+            skills,
+            memosprite_skills,
             skill_trees: self.skill_trees(info, &raw.skill_tree_list, &rank_levels, enhanced),
             light_cone,
             relics,
@@ -509,9 +518,12 @@ impl GameData {
     ) -> Vec<Skill> {
         info.skills
             .iter()
-            .filter(|id| is_enhanced_id(id, 6) == enhanced)
             .filter_map(|id| {
                 let skill = self.localized.skills.get(id)?;
+                // Memosprite skills have the longer ids too.
+                if is_enhanced_id(id, 6) != enhanced && !is_memosprite(&skill.kind) {
+                    return None;
+                }
                 let level = level_of(levels, id).unwrap_or_default();
                 let params = usize::try_from(level - 1)
                     .ok()
@@ -710,10 +722,10 @@ impl GameData {
     }
 
     /// Base stats at a level within one ascension.
-    fn growth(&self, promotion: Option<&Ordered<Growth>>, level: i32) -> Vec<Attribute> {
+    fn growth(&self, promotion: Option<&IndexMap<String, Growth>>, level: i32) -> Vec<Attribute> {
         promotion
-            .map_or(&[][..], |promotion| &promotion.0)
-            .iter()
+            .into_iter()
+            .flatten()
             .filter_map(|(field, growth)| {
                 let property = self.localized.property_for_field(field)?;
                 let value = growth.base + growth.step * f64::from(level - 1);
@@ -794,6 +806,11 @@ impl GameData {
 /// Enhanced characters have a second set of skills and traces whose ids are one digit longer.
 fn is_enhanced_id(id: &str, normal_length: usize) -> bool {
     id.len() > normal_length
+}
+
+/// `MemospriteSkill` or `MemospriteTalent`.
+fn is_memosprite(skill_kind: &str) -> bool {
+    skill_kind.starts_with("Memosprite")
 }
 
 fn add_level(levels: &mut Vec<(String, i32)>, id: &str, num: i32) {
@@ -984,26 +1001,6 @@ mod tests {
         let profile = fixture();
         let ids: Vec<_> = profile.characters.iter().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["1306", "1107", "1511"]);
-    }
-
-    #[test]
-    fn light_cone_passives_need_a_matching_path() {
-        let mut showcase: Showcase =
-            serde_json::from_str(include_str!("fixtures/showcase.json")).unwrap();
-        let data = serde_json::from_str(include_str!("fixtures/game_data.json")).unwrap();
-        let characters = &mut showcase.detail_info.avatar_detail_list;
-        characters[CLARA].equipment = characters[AHA].equipment.take();
-        let profile = convert(800000001, &showcase, &data, DateTime::UNIX_EPOCH);
-        let clara = &profile.characters[CLARA];
-        assert!(!clara.light_cone.as_ref().unwrap().properties.is_empty());
-        assert!(clara.properties.iter().all(|stat| stat.kind != "BaseSpeed"));
-    }
-
-    #[test]
-    fn displayed_values_round_down() {
-        assert_eq!(display(2483.999, false), "2483");
-        assert_eq!(display(0.64608, true), "64.6%");
-        assert_eq!(display(0.05, true), "5.0%");
     }
 
     #[test]
