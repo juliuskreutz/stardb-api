@@ -4,13 +4,13 @@ use std::collections::HashMap;
 
 use crate::gacha::imports::{NormalizedPull, PullItem, PullPool, PullProvenance};
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
 use crate::{
-    api::ApiResult,
+    api::{file_import_json_config, ApiResult},
     database, {GachaType, GiGachaType, ZzzGachaType},
 };
 
@@ -29,7 +29,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_uigf_import);
+    cfg.service(
+        web::resource("/api/uigf-import")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_uigf_import)),
+    );
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -190,7 +194,6 @@ async fn check_gi_auth(admin: bool, username: &str, uid: i32, pool: &PgPool) -> 
         (status = 403, description = "Not authorized"),
     )
 )]
-#[post("/api/uigf-import")]
 /// Imports authorized UIGF v4-or-later profiles in one cross-game transaction.
 /// Unauthorized UIDs increment skip counters; history stops at each pool's first overlap
 /// unless an admin sets `force`. Malformed data or batches return 400 before pulls or
@@ -534,7 +537,7 @@ mod endpoint_tests {
                         .unwrap();
                     service.call(request)
                 })
-                .service(post_uigf_import),
+                .configure(configure),
         )
         .await;
         let record = serde_json::json!({"id":"1","gacha_type":"1","item_id":"1","item_type":"malformed","time":"2024-01-01 00:00:00"});

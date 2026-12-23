@@ -2,14 +2,19 @@ use crate::gacha::imports::{ImportBatch, NormalizedPull, PullItem, PullPool, Pul
 use std::collections::HashMap;
 
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use serde::Deserialize;
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, profiles::hsr, GachaType};
+use crate::{
+    api::{file_import_json_config, ApiResult},
+    database,
+    profiles::hsr,
+    GachaType,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -26,7 +31,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_srgf_warps_import);
+    cfg.service(
+        web::resource("/api/srgf-warps-import")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_srgf_warps_import)),
+    );
 }
 
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -74,7 +83,6 @@ struct ParsedWarp {
     ),
     security(("admin" = []))
 )]
-#[post("/api/srgf-warps-import")]
 /// Imports SRGF JSON as one unofficial HSR batch after admin or UID verification.
 /// Pools stop at their first overlap unless an admin sets `force`; invalid JSON, IDs, times or batches
 /// return 400. Pull writes and stat recalculation share one transaction.

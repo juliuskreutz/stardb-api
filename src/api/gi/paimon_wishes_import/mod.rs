@@ -1,13 +1,16 @@
 use crate::gacha::imports::{ImportBatch, NormalizedPull, PullItem, PullPool, PullProvenance};
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use chrono::NaiveDateTime;
 use rand::seq::IndexedRandom as _;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, GiGachaType};
+use crate::{
+    api::{file_import_json_config, ApiResult},
+    database, GiGachaType,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -24,7 +27,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_paimon_warps_import);
+    cfg.service(
+        web::resource("/api/gi/paimon-wishes-import")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_paimon_warps_import)),
+    );
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -62,7 +69,6 @@ struct Pull {
     ),
     security(("admin" = []))
 )]
-#[post("/api/gi/paimon-wishes-import")]
 /// Imports a claimed Paimon profile as unofficial GI pulls and recalculates stats.
 /// Every pool stops at its first overlap, including for admins. Missing pity entries
 /// are filled from the weapon catalog; other parsing or storage failures propagate.

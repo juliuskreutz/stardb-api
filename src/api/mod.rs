@@ -48,6 +48,15 @@ use crate::{Difficulty, GachaType, GiGachaType, Language, ZzzGachaType};
 
 type ApiResult<T> = Result<T, Box<dyn std::error::Error>>;
 
+/// Largest request body accepted by routes that import a whole export file. The file is sent
+/// as an escaped JSON string: about 75,000 paimon.moe wishes make an 8.4 MB request.
+const FILE_IMPORT_BODY_LIMIT: usize = 32 * 1024 * 1024;
+
+/// JSON config for file-import routes, replacing the smaller app-wide body limit.
+fn file_import_json_config() -> web::JsonConfig {
+    web::JsonConfig::default().limit(FILE_IMPORT_BODY_LIMIT)
+}
+
 /// Called only after a private history and an authenticated session are established.
 pub(crate) fn gacha_history_forbidden(is_admin: bool, has_verified_connection: bool) -> bool {
     !(is_admin || has_verified_connection)

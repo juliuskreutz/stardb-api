@@ -1,11 +1,16 @@
 use crate::gacha::imports::{ImportBatch, NormalizedPull, PullItem, PullPool, PullProvenance};
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use chrono::NaiveDateTime;
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, profiles::hsr, GachaType};
+use crate::{
+    api::{file_import_json_config, ApiResult},
+    database,
+    profiles::hsr,
+    GachaType,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -22,7 +27,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_pom_warps_import);
+    cfg.service(
+        web::resource("/api/pom-warps-import/{uid}")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_pom_warps_import)),
+    );
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -69,7 +78,6 @@ struct Warp {
     ),
     security(("admin" = []))
 )]
-#[post("/api/pom-warps-import/{uid}")]
 /// Imports POM history for an admin or verified HSR connection as unofficial pulls.
 /// Enforces the per-pool count limit and first-overlap cutoff (admins may `force`); malformed
 /// JSON, retained IDs, times or batches return 400 before transactional persistence.

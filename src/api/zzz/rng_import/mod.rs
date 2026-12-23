@@ -1,11 +1,14 @@
 use crate::gacha::imports::{NormalizedPull, PullItem, PullPool, PullProvenance};
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, ZzzGachaType};
+use crate::{
+    api::{file_import_json_config, ApiResult},
+    database, ZzzGachaType,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -22,7 +25,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_rng_signals_import);
+    cfg.service(
+        web::resource("/api/zzz/rng-signals-import")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_rng_signals_import)),
+    );
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -48,7 +55,6 @@ struct Signal {
         (status = 403, description = "Not verified"),
     )
 )]
-#[post("/api/zzz/rng-signals-import")]
 /// Imports the selected RNG profile after admin or verified ZZZ authorization.
 /// Malformed profile data or pull batches return 400; unauthorized claims return 403.
 /// All retained pulls and recalculated stats commit together as unofficial data.

@@ -2,14 +2,19 @@ use crate::gacha::imports::{ImportBatch, NormalizedPull, PullItem, PullPool, Pul
 use std::collections::HashMap;
 
 use actix_session::Session;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{web, HttpResponse, Responder};
 use chrono::{DateTime, Utc};
 use rand::seq::IndexedRandom as _;
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, profiles::hsr, GachaType, Language};
+use crate::{
+    api::{file_import_json_config, ApiResult},
+    database,
+    profiles::hsr,
+    GachaType, Language,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -26,7 +31,11 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 
 /// Registers this module's routes and any shared application data.
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(post_srs_warps_import);
+    cfg.service(
+        web::resource("/api/srs-warps-import/{uid}")
+            .app_data(file_import_json_config())
+            .route(web::post().to(post_srs_warps_import)),
+    );
 }
 
 #[derive(serde::Deserialize, utoipa::ToSchema)]
@@ -64,7 +73,6 @@ struct ParsedWarp {
         (status = 403, description = "Not verified"),
     )
 )]
-#[post("/api/srs-warps-import/{uid}")]
 /// Imports SRS CSV as unofficial pulls for an admin or verified HSR connection.
 /// Preserves source order and stops each pool at its first overlap unless an
 /// admin sets `force`; unknown
