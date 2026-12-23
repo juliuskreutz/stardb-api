@@ -89,7 +89,8 @@ pub async fn get(
     .await?)
 }
 
-/// Counts from one mihomo snapshot, including profiles without an achievement score.
+/// Counts of ranked players, the same population [`get`] lists. Profiles without an achievement
+/// score are left out, as they would add empty pages at the end of the leaderboard.
 #[derive(sqlx::FromRow, Debug)]
 pub struct LeaderboardCounts {
     pub count_na: i64,
@@ -120,7 +121,7 @@ pub async fn leaderboard_counts(
                 COUNT(*) FILTER (WHERE region = 'cn') AS count_cn,
                 COUNT(*) FILTER (WHERE ($1::text IS NULL OR region = $1)
                     AND ($2::text IS NULL OR LOWER(name) LIKE '%' || LOWER($2) || '%')) AS count_query
-         FROM mihomo",
+         FROM scores_achievement NATURAL JOIN mihomo",
     )
     .bind(region)
     .bind(query)
@@ -128,10 +129,10 @@ pub async fn leaderboard_counts(
     .await?)
 }
 
-/// Count mihomo profiles matching the region/name filters used by score pagination.
+/// Count ranked players matching the region/name filters used by score pagination.
 pub async fn count(region: Option<&str>, query: Option<&str>, pool: &PgPool) -> Result<i64> {
     Ok(sqlx::query!(
-        "SELECT COUNT(*) as count FROM mihomo WHERE ($1::TEXT IS NULL OR region = $1) AND ($2::TEXT IS NULL OR LOWER(name) LIKE '%' || LOWER($2) || '%')",
+        "SELECT COUNT(*) as count FROM scores_achievement NATURAL JOIN mihomo WHERE ($1::TEXT IS NULL OR region = $1) AND ($2::TEXT IS NULL OR LOWER(name) LIKE '%' || LOWER($2) || '%')",
         region,
         query,
     )
@@ -252,6 +253,17 @@ mod count_tests {
             SELECT i, (ARRAY['na','eu','asia','cn','unknown'])[1 + i % 5],
                    CASE WHEN i % 2 = 0 THEN 'Seed_Name' ELSE 'Another' END, 1, '', '', 50
             FROM generate_series(1, 1000) i").execute(&pool).await.unwrap();
+        // Profiles alone are not ranked, so they must not be counted.
+        let unscored = leaderboard_counts(None, None, &pool).await.unwrap();
+        assert_eq!((unscored.total(), unscored.count_query), (0, 0));
+        // Leave the last 100 profiles, 20 per region, without a score.
+        sqlx::query(
+            "INSERT INTO scores_achievement(uid, timestamp)
+            SELECT uid, '2026-01-01'::timestamptz FROM mihomo WHERE uid <= 900",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         for region in [None, Some("na"), Some("unknown"), Some("")] {
             for query in [
                 None,
@@ -266,6 +278,8 @@ mod count_tests {
                     counts.count_query,
                     count(region, query, &pool).await.unwrap()
                 );
+                let listed = get(region, query, None, None, &pool).await.unwrap();
+                assert_eq!(counts.count_query, listed.len() as i64);
                 for (region, actual) in [
                     ("na", counts.count_na),
                     ("eu", counts.count_eu),
@@ -274,16 +288,15 @@ mod count_tests {
                 ] {
                     assert_eq!(actual, count(Some(region), None, &pool).await.unwrap());
                 }
-                assert_eq!(counts.total(), 800); // Unknown regions are excluded from the public total.
+                assert_eq!(counts.total(), 720); // Unknown regions are excluded from the public total.
             }
         }
-        // There are deliberately no scores: counters must still include every profile.
         assert_eq!(
             leaderboard_counts(None, None, &pool)
                 .await
                 .unwrap()
                 .count_query,
-            1000
+            900
         );
     }
 }

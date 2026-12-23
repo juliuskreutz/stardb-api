@@ -564,8 +564,7 @@ mod gacha_import_db {
 
         #[actix_web::test]
         async fn only_official_data_repairs_an_unofficial_pull_in_all_17_pools() {
-            let database_url =
-                std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
+            let database_url = crate::test_database_url();
             let pool = PgPoolOptions::new()
                 .max_connections(1)
                 .connect(&database_url)
@@ -807,8 +806,7 @@ mod gacha_import_db {
 
         #[actix_web::test]
         async fn multi_game_failure_rolls_back_and_success_commits_current_stats() {
-            let database_url =
-                std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
+            let database_url = crate::test_database_url();
             let pool = PgPoolOptions::new()
                 .max_connections(2)
                 .connect(&database_url)
@@ -1014,7 +1012,7 @@ mod new_pool_uid_tests {
     async fn uid_with_only_a_2026_pool_is_included() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
-            .connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL required"))
+            .connect(&crate::test_database_url())
             .await
             .unwrap();
         sqlx::migrate!().run(&pool).await.unwrap();

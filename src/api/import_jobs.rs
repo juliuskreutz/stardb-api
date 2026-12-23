@@ -353,8 +353,7 @@ mod gacha_security {
             use actix_web::{http::StatusCode, test, web, App};
             use sqlx::postgres::PgPoolOptions;
 
-            let database_url =
-                std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
+            let database_url = crate::test_database_url();
             let pool = PgPoolOptions::new()
                 .max_connections(5)
                 .connect(&database_url)

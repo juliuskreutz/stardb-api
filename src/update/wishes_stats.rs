@@ -96,24 +96,13 @@ async fn refresh(kind: crate::GiGachaType, pool: &PgPool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::postgres::PgPoolOptions;
-    use uuid::Uuid;
 
-    #[actix_web::test]
-    async fn aggregate_count_read_and_bulk_write_round_trip() {
-        let database_url =
-            std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
-        let pool = PgPoolOptions::new()
-            .max_connections(2)
-            .connect(&database_url)
-            .await
-            .unwrap();
-        sqlx::migrate!().run(&pool).await.unwrap();
-
-        let suffix = (Uuid::new_v4().as_u128() % 10_000_000) as i32;
-        let first_uid = 1_600_000_000 + suffix;
-        let second_uid = first_uid + 10_000_000;
-        let item = 1_800_000_000 + suffix;
+    // Percentiles depend on every stored player, so this needs a database of its own.
+    #[sqlx::test]
+    async fn aggregate_count_read_and_bulk_write_round_trip(pool: PgPool) {
+        let first_uid = 1;
+        let second_uid = 2;
+        let item = 1;
         sqlx::query("INSERT INTO gi_profiles (uid, name) VALUES ($1, 'batch-a'), ($2, 'batch-b')")
             .bind(first_uid)
             .bind(second_uid)
@@ -192,16 +181,5 @@ mod tests {
             ),
             (0.5, 0.0, 0.5)
         );
-
-        sqlx::query("DELETE FROM gi_profiles WHERE uid = ANY($1::integer[])")
-            .bind(vec![first_uid, second_uid])
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM gi_characters WHERE id = $1")
-            .bind(item)
-            .execute(&pool)
-            .await
-            .unwrap();
     }
 }

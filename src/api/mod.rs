@@ -214,23 +214,8 @@ mod gacha_security {
             http::StatusCode,
             test as aw_test, web, App, HttpResponse,
         };
-        use sqlx::{postgres::PgPoolOptions, PgPool};
+        use sqlx::PgPool;
         use uuid::Uuid;
-
-        async fn test_pool() -> PgPool {
-            let database_url =
-                std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
-            let pool = PgPoolOptions::new()
-                .max_connections(5)
-                .connect(&database_url)
-                .await
-                .expect("test database connects");
-            sqlx::migrate!()
-                .run(&pool)
-                .await
-                .expect("test database is migrated");
-            pool
-        }
 
         async fn test_login(session: Session, username: web::Path<String>) -> HttpResponse {
             session
@@ -255,9 +240,8 @@ mod gacha_security {
             assert!(!gacha_history_forbidden(true, true));
         }
 
-        #[actix_web::test]
-        async fn game_specific_connections_enforce_the_full_access_matrix() {
-            let pool = test_pool().await;
+        #[sqlx::test]
+        async fn game_specific_connections_enforce_the_full_access_matrix(pool: PgPool) {
             let suffix = Uuid::new_v4().simple().to_string();
             let owner = format!("gacha_owner_{suffix}");
             let unverified = format!("gacha_unverified_{suffix}");
@@ -471,29 +455,6 @@ mod gacha_security {
                 .status(),
                 StatusCode::OK
             );
-
-            for username in [&owner, &unverified, &admin, &hsr_owner] {
-                sqlx::query("DELETE FROM users WHERE username = $1")
-                    .bind(username)
-                    .execute(&pool)
-                    .await
-                    .expect("test user cleanup succeeds");
-            }
-            sqlx::query("DELETE FROM gi_profiles WHERE uid = $1")
-                .bind(uid)
-                .execute(&pool)
-                .await
-                .expect("GI profile cleanup succeeds");
-            sqlx::query("DELETE FROM zzz_uids WHERE uid = $1")
-                .bind(uid)
-                .execute(&pool)
-                .await
-                .expect("ZZZ UID cleanup succeeds");
-            sqlx::query("DELETE FROM mihomo WHERE uid = $1")
-                .bind(uid)
-                .execute(&pool)
-                .await
-                .expect("HSR profile cleanup succeeds");
         }
     }
 }

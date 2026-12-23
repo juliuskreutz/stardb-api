@@ -499,7 +499,7 @@ mod endpoint_tests {
     async fn malformed_item_is_400_and_unauthorized_uid_is_counted() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
-            .connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL required"))
+            .connect(&crate::test_database_url())
             .await
             .unwrap();
         sqlx::migrate!().run(&pool).await.unwrap();

@@ -494,7 +494,7 @@ mod marker_comment_tests {
     async fn create_list_update_vote_and_delete_roundtrip() {
         let pool = PgPoolOptions::new()
             .max_connections(2)
-            .connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL required"))
+            .connect(&crate::test_database_url())
             .await
             .unwrap();
         sqlx::migrate!().run(&pool).await.unwrap();

@@ -238,7 +238,7 @@ mod database_tests {
     use sqlx::Connection;
 
     async fn connection() -> PgConnection {
-        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL required for DB tests");
+        let url = crate::test_database_url();
         let mut conn = PgConnection::connect(&url).await.unwrap();
         // Session-local tables exercise actual production mutation SQL without fixture collisions.
         sqlx::query("CREATE TEMP TABLE users(username text PRIMARY KEY)")

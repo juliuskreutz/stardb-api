@@ -113,8 +113,7 @@ mod zzz_banner {
 
     #[actix_web::test]
     async fn crud_and_validation() {
-        let database_url =
-            std::env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests");
+        let database_url = crate::test_database_url();
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(&database_url)

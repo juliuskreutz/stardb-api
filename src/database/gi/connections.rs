@@ -98,7 +98,7 @@ mod tests {
     async fn private_insert_is_preserved_on_verified_update() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
-            .connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL required"))
+            .connect(&crate::test_database_url())
             .await
             .unwrap();
         sqlx::migrate!().run(&pool).await.unwrap();

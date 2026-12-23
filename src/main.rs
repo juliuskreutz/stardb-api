@@ -466,6 +466,14 @@ fn load_app_config() -> anyhow::Result<Arc<app_config::AppConfig>> {
     Ok(Arc::new(config))
 }
 
+/// The development database, for tests that share it. Loads `.env` first: `#[sqlx::test]` does
+/// so too, but tests may run before any of those.
+#[cfg(test)]
+fn test_database_url() -> String {
+    dotenv::dotenv().ok();
+    env::var("DATABASE_URL").expect("DATABASE_URL is required for DB tests")
+}
+
 #[cfg(test)]
 mod uigf_mapping_tests {
     use super::ZzzGachaType;
