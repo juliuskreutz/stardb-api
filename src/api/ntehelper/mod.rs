@@ -518,12 +518,7 @@ async fn post_marker_comment(
         &username,
         &data.marker_key,
         body,
-        &Value::Array(
-            screenshot_urls
-                .into_iter()
-                .map(Value::String)
-                .collect(),
-        ),
+        &Value::Array(screenshot_urls.into_iter().map(Value::String).collect()),
         &pool,
     )
     .await?;
@@ -570,12 +565,7 @@ async fn patch_marker_comment(
         comment_id.into_inner(),
         &username,
         body,
-        &Value::Array(
-            screenshot_urls
-                .into_iter()
-                .map(Value::String)
-                .collect(),
-        ),
+        &Value::Array(screenshot_urls.into_iter().map(Value::String).collect()),
         &pool,
     )
     .await?
@@ -639,7 +629,7 @@ async fn put_marker_comment_vote(
         return Ok(HttpResponse::BadRequest().finish());
     };
 
-    if !matches!(data.value, -1 | 0 | 1) {
+    if !matches!(data.value, -1..=1) {
         return Ok(HttpResponse::BadRequest().finish());
     }
 
@@ -687,7 +677,7 @@ fn valid_marker_key(marker_key: &str) -> bool {
 
 fn valid_marker_comment_body(body: &str) -> bool {
     let char_count = body.chars().count();
-    char_count >= 1 && char_count <= MAX_MARKER_COMMENT_BODY_CHARS
+    (1..=MAX_MARKER_COMMENT_BODY_CHARS).contains(&char_count)
 }
 
 fn normalize_marker_comment_screenshot_urls(urls: &[String]) -> Option<Vec<String>> {
@@ -707,7 +697,10 @@ fn normalize_marker_comment_screenshot_urls(urls: &[String]) -> Option<Vec<Strin
         let parsed = url::Url::parse(trimmed).ok()?;
         let extension = parsed.path().rsplit('.').next()?.to_ascii_lowercase();
         if !matches!(parsed.scheme(), "http" | "https")
-            || !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif")
+            || !matches!(
+                extension.as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif"
+            )
         {
             return None;
         }

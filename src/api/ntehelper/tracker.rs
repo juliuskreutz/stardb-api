@@ -438,7 +438,7 @@ async fn post_tracker_import(
 
     let body = match read_import_body(payload).await {
         Ok(body) => body,
-        Err(response) => return Ok(response),
+        Err(error) => return Ok(error.response()),
     };
     let (pulls, received) = match normalize_tracker_exports(uid, body) {
         Ok(normalized) => normalized,
@@ -616,19 +616,23 @@ fn validate_tracker_nickname(value: &str) -> Option<&str> {
 /// Bounds streamed bytes before decoding JSON.
 ///
 /// Malformed chunks/JSON return HTTP 400; crossing the byte cap returns HTTP 413.
-async fn read_import_body(mut payload: web::Payload) -> Result<TrackerImportRequest, HttpResponse> {
+async fn read_import_body(
+    mut payload: web::Payload,
+) -> Result<TrackerImportRequest, TrackerImportError> {
     let mut bytes = web::BytesMut::new();
 
     while let Some(chunk) = payload.next().await {
-        let chunk = chunk.map_err(|_| HttpResponse::BadRequest().body("Invalid request body"))?;
+        let chunk = chunk.map_err(|_| TrackerImportError::bad_request("Invalid request body"))?;
         if bytes.len() + chunk.len() > TRACKER_IMPORT_MAX_BODY_BYTES {
-            return Err(HttpResponse::PayloadTooLarge().body("Tracker import body is too large"));
+            return Err(TrackerImportError::too_large(
+                "Tracker import body is too large",
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }
 
     serde_json::from_slice::<TrackerImportRequest>(&bytes)
-        .map_err(|_| HttpResponse::BadRequest().body("Invalid tracker import JSON"))
+        .map_err(|_| TrackerImportError::bad_request("Invalid tracker import JSON"))
 }
 
 /// Validates export versions, UID/pool consistency, field shapes, and input limits.
