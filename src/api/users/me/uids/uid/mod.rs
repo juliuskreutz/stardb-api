@@ -5,7 +5,7 @@ use actix_web::{delete, put, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, mihomo};
+use crate::{api::ApiResult, database, profiles::hsr};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -66,7 +66,7 @@ async fn put_user_uid(
         private: false,
     };
 
-    mihomo::ensure_row(uid, &pool).await?;
+    hsr::ensure_row(uid, &pool).await?;
 
     database::connections::set(&connection, &pool).await?;
 

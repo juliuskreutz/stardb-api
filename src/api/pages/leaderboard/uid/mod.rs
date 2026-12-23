@@ -5,7 +5,9 @@ use utoipa::OpenApi;
 use super::Leaderboard;
 use crate::{
     api::{private, ApiResult},
-    database, mihomo,
+    database,
+    profiles::hsr,
+    Language,
 };
 
 #[derive(OpenApi)]
@@ -32,7 +34,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     )
 )]
 #[get("/api/pages/leaderboard/{uid}", guard = "private")]
-/// Returns one UID's score with regional totals after invoking mihomo profile seeding.
+/// Returns one UID's score with regional totals, looking the player up when there is none yet.
 /// An invalid UID returns 400 and an absent score returns 404; profile fetches may
 /// update the cache and database before the leaderboard is read.
 async fn get_leaderboard_entry(
@@ -45,9 +47,12 @@ async fn get_leaderboard_entry(
         return Ok(HttpResponse::BadRequest().finish());
     }
 
-    mihomo::ensure_row(uid, &pool).await?;
-
-    let Some(score) = database::achievement_scores::get_by_uid(uid, &pool).await? else {
+    let mut score = database::achievement_scores::get_by_uid(uid, &pool).await?;
+    if score.is_none() {
+        hsr::refresh(uid, Language::En, &pool).await?;
+        score = database::achievement_scores::get_by_uid(uid, &pool).await?;
+    }
+    let Some(score) = score else {
         return Ok(HttpResponse::NotFound().finish());
     };
     let score = score.into();

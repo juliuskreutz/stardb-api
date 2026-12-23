@@ -1,4 +1,4 @@
-//! HSR profile responses combining mihomo data, achievement ranking, and pull collections.
+//! HSR profile responses combining showcase data, achievement ranking, and pull collections.
 
 use actix_session::Session;
 use actix_web::{get, put, web, HttpResponse, Responder};
@@ -11,7 +11,9 @@ use utoipa::OpenApi;
 
 use crate::{
     api::{private, ApiResult, LanguageParams, Region},
-    database, mihomo, Language,
+    database,
+    profiles::hsr,
+    Language,
 };
 
 #[derive(OpenApi)]
@@ -36,6 +38,7 @@ struct Profile {
     top_regional: f64,
     region: Region,
     updated_at: DateTime<Utc>,
+    /// Named after the source that defined the format; the data usually comes from Enka.
     mihomo: Value,
     collection: Collection,
 }
@@ -115,7 +118,7 @@ impl From<database::warps::DbLightConeCount> for LightCone {
 )]
 #[get("/api/pages/profiles/{uid}", guard = "private")]
 /// Returns the HSR profile after enforcing private-UID ownership.
-/// Missing mihomo or achievement-score data uses the existing 500 response.
+/// Missing showcase or achievement-score data uses the existing 500 response.
 async fn get_profile(
     session: Session,
     uid: web::Path<i32>,
@@ -161,7 +164,7 @@ async fn get_profile(
     )
 )]
 #[put("/api/pages/profiles/{uid}", guard = "private")]
-/// Refreshes mihomo profile data after the route’s API-key and privacy checks.
+/// Refreshes profile data after the route’s API-key and privacy checks.
 /// Missing profile/ranking data uses the existing 500 response.
 async fn update_profile(
     session: Session,
@@ -197,9 +200,9 @@ async fn update_profile(
     Ok(HttpResponse::Ok().json(profile))
 }
 
-/// Combines mihomo data and achievement ranks with counts from every HSR pool.
-/// The update flag forces the upstream refresh path; otherwise mihomo applies
-/// its cache policy. Returns None if profile or score data is missing, and
+/// Combines showcase data and achievement ranks with counts from every HSR pool.
+/// The update flag forces the upstream refresh path; otherwise the profile
+/// cache policy applies. Returns None if profile or score data is missing, and
 /// propagates upstream/database errors. Collection totals include collab pulls.
 async fn get_profile_json(
     update: bool,
@@ -208,9 +211,9 @@ async fn get_profile_json(
     pool: &PgPool,
 ) -> ApiResult<Option<Profile>> {
     let Some(mihomo) = (if update {
-        mihomo::update_and_get(uid, lang, pool).await?
+        hsr::refresh(uid, lang, pool).await?
     } else {
-        mihomo::get(uid, lang, pool).await?
+        hsr::get(uid, lang, pool).await?
     }) else {
         return Ok(None);
     };

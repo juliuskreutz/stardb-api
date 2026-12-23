@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
 
-use crate::{api::ApiResult, database, mihomo, GachaType, Language};
+use crate::{api::ApiResult, database, profiles::hsr, GachaType, Language};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -88,7 +88,7 @@ async fn post_srs_warps_import(
         return Ok(HttpResponse::Forbidden().finish());
     }
 
-    mihomo::ensure_row(uid, &pool).await?;
+    hsr::ensure_row(uid, &pool).await?;
 
     let mut warps_map: HashMap<_, Vec<ParsedWarp>> = HashMap::new();
 

@@ -21,7 +21,9 @@ use crate::{
         },
         validate_import_url, ApiResult,
     },
-    database, mihomo, GachaType,
+    database,
+    profiles::hsr,
+    GachaType,
 };
 
 #[derive(OpenApi)]
@@ -181,7 +183,7 @@ async fn post_warps_import(
         return Ok(HttpResponse::Ok().json(WarpsImport { uid: 0, job_id }));
     };
 
-    mihomo::ensure_row(uid, &pool).await?;
+    hsr::ensure_row(uid, &pool).await?;
 
     if let Ok(Some(username)) = session.get::<String>("username") {
         let connection = database::connections::DbConnection {

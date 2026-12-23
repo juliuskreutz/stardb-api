@@ -9,9 +9,11 @@ mod api;
 mod app_config;
 mod backoff;
 mod database;
+mod enka;
 mod gacha;
 mod mihomo;
 mod pg_session_store;
+mod profiles;
 mod update;
 
 use std::{env, fs, path::Path};
@@ -341,6 +343,9 @@ async fn async_main() -> anyhow::Result<()> {
     }
     if app_config.enable_update_dimbreath_gi {
         update::dimbreath::gi::spawn(pool.clone()).await;
+    }
+    if app_config.enable_update_enka_data {
+        update::enka_data::spawn().await;
     }
     if app_config.enable_update_star_rail_res {
         update::star_rail_res::spawn().await;

@@ -4,7 +4,7 @@ use utoipa::OpenApi;
 
 use crate::{
     api::{ApiResult, LanguageParams},
-    mihomo,
+    profiles::hsr,
 };
 
 #[derive(OpenApi)]
@@ -37,7 +37,7 @@ async fn get_mihomo(
     language_params: web::Query<LanguageParams>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let Some(json) = mihomo::get(*uid, language_params.lang, &pool).await? else {
+    let Some(json) = hsr::get(*uid, language_params.lang, &pool).await? else {
         return Ok(HttpResponse::InternalServerError().body("mihomo data unavailable"));
     };
 
@@ -61,7 +61,7 @@ async fn put_mihomo(
 ) -> ApiResult<impl Responder> {
     let uid = *uid;
 
-    let Some(json) = mihomo::update_and_get(uid, language_params.lang, &pool).await? else {
+    let Some(json) = hsr::refresh(uid, language_params.lang, &pool).await? else {
         return Ok(HttpResponse::InternalServerError().body("mihomo data unavailable"));
     };
 

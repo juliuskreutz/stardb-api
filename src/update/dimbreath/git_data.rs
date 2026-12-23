@@ -55,6 +55,27 @@ pub async fn sync_data_repo(data_root: &str, repo_url: &str, data_dir: &str) -> 
     Ok(changed)
 }
 
+/// Clone the latest commit into the empty directory `target`, downloading only `folder` and the
+/// files at the top level.
+pub async fn clone_folder(repo_url: &str, folder: &str, target: &Path) -> Result<()> {
+    let remote_url = remote_url(repo_url);
+    git_output(
+        &[
+            "clone",
+            "--depth",
+            "1",
+            "--filter=blob:none",
+            "--sparse",
+            &remote_url,
+            ".",
+        ],
+        target,
+    )
+    .await?;
+    git_output(&["sparse-checkout", "set", folder], target).await?;
+    Ok(())
+}
+
 /// Check the upstream default revision without retaining a local repository.
 pub async fn remote_head(repo_url: &str, current_dir: &Path) -> Result<String> {
     let output = git_output(&["ls-remote", &remote_url(repo_url), "HEAD"], current_dir).await?;
