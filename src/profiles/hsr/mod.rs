@@ -188,19 +188,19 @@ async fn store_summary(
     updated_at: DateTime<Utc>,
     pool: &PgPool,
 ) -> Result<()> {
-    let region = region_for_uid(uid);
     let previous = database::achievement_scores::get_timestamp_by_uid(uid, pool).await?;
     let achievement_count = summary
         .achievement_count
         .or(previous.as_ref().map(|score| score.achievement_count))
         .unwrap_or_default();
-    // Scores are stamped in the server's local time.
-    let now = Utc::now()
-        + chrono::Duration::hours(match region {
-            Region::Na => -5,
-            Region::Eu => 1,
-            Region::Asia | Region::Cn => 8,
-        });
+    // Scores used to be stamped in the server's local time, which favoured NA in global ties.
+    // let now = Utc::now()
+    //     + chrono::Duration::hours(match region_for_uid(uid) {
+    //         Region::Na => -5,
+    //         Region::Eu => 1,
+    //         Region::Asia | Region::Cn => 8,
+    //     });
+    let now = Utc::now();
     // Leaderboard ties go to whoever reached the count first.
     let timestamp = match previous {
         Some(score) if score.achievement_count == achievement_count => score.timestamp,
@@ -210,7 +210,7 @@ async fn store_summary(
     database::mihomo::set(
         &database::mihomo::DbMihomo {
             uid,
-            region: region.to_string(),
+            region: region_for_uid(uid).to_string(),
             name: summary.name,
             level: summary.level,
             signature: summary.signature,
