@@ -18,7 +18,6 @@ mod mihomo;
 mod ntehelper;
 mod pages;
 mod pom_warps_import;
-mod scores;
 mod select_all;
 mod sitemap;
 mod srgf_warps_import;
@@ -167,7 +166,6 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     openapi.merge(ntehelper::openapi());
     openapi.merge(pages::openapi());
     openapi.merge(pom_warps_import::openapi());
-    openapi.merge(scores::openapi());
     openapi.merge(select_all::openapi());
     openapi.merge(sitemap::openapi());
     openapi.merge(srgf_warps_import::openapi());
@@ -201,7 +199,6 @@ pub fn configure(
         .configure(ntehelper::configure)
         .configure(|sc| pages::configure(sc, pool.clone(), app_config.clone()))
         .configure(pom_warps_import::configure)
-        .configure(scores::configure)
         .configure(select_all::configure)
         .configure(|sc| sitemap::configure(sc, pool.clone(), app_config.clone()))
         .configure(srgf_warps_import::configure)
