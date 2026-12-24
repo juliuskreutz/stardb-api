@@ -55,9 +55,9 @@ pub async fn sync_data_repo(data_root: &str, repo_url: &str, data_dir: &str) -> 
     Ok(changed)
 }
 
-/// Clone the latest commit into the empty directory `target`, downloading only `folder` and the
-/// files at the top level.
-pub async fn clone_folder(repo_url: &str, folder: &str, target: &Path) -> Result<()> {
+/// Clone the latest commit into the empty directory `target`, downloading only `folders`
+/// and the files at the top level.
+pub async fn clone_folder(repo_url: &str, folders: &[&str], target: &Path) -> Result<()> {
     let remote_url = remote_url(repo_url);
     git_output(
         &[
@@ -72,7 +72,7 @@ pub async fn clone_folder(repo_url: &str, folder: &str, target: &Path) -> Result
         target,
     )
     .await?;
-    git_output(&["sparse-checkout", "set", folder], target).await?;
+    git_output(&[&["sparse-checkout", "set"], folders].concat(), target).await?;
     Ok(())
 }
 

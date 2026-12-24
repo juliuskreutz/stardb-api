@@ -22,7 +22,7 @@ use crate::Language;
 pub const INDEX_DIR: &str = "cache/enka_data/hsr";
 
 /// Names the revision the saved files come from.
-const REVISION_FILE: &str = "revision";
+pub const REVISION_FILE: &str = "revision";
 
 pub type Index<T> = HashMap<String, T>;
 

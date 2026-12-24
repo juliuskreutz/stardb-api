@@ -1,13 +1,11 @@
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{routes, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use utoipa::OpenApi;
 
 use super::Leaderboard;
 use crate::{
-    api::{private, ApiResult},
-    database,
-    profiles::hsr,
-    Language,
+    api::{pages::PlayerPath, private, ApiResult},
+    database, profiles, Language,
 };
 
 #[derive(OpenApi)]
@@ -28,36 +26,41 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     tag = "pages",
     get,
     path = "/api/pages/leaderboard/{uid}",
+    params(("uid" = i32, Path)),
     security(("api_key" = [])),
     responses(
         (status = 200, description = "Leaderboard"),
     )
 )]
+#[routes]
 #[get("/api/pages/leaderboard/{uid}", guard = "private")]
+#[get("/api/pages/{game:gi}/leaderboard/{uid}", guard = "private")]
 /// Returns one UID's score with regional totals, looking the player up when there is none yet.
 /// An invalid UID returns 400 and an absent score returns 404; profile fetches may
 /// update the cache and database before the leaderboard is read.
+///
+/// Genshin: `/api/pages/gi/leaderboard/{uid}`.
 async fn get_leaderboard_entry(
-    uid: web::Path<i32>,
+    path: web::Path<PlayerPath>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let uid = *uid;
+    let PlayerPath { game, uid } = *path;
 
-    if !(100000000..1000000000).contains(&uid) {
+    if uid < 100_000_000 {
         return Ok(HttpResponse::BadRequest().finish());
     }
 
-    let mut score = database::achievement_scores::get_by_uid(uid, &pool).await?;
+    let mut score = database::achievement_scores::get_by_uid(game, uid, &pool).await?;
     if score.is_none() {
-        hsr::refresh(uid, Language::En, &pool).await?;
-        score = database::achievement_scores::get_by_uid(uid, &pool).await?;
+        profiles::get(game, uid, Language::En, true, &pool).await?;
+        score = database::achievement_scores::get_by_uid(game, uid, &pool).await?;
     }
     let Some(score) = score else {
         return Ok(HttpResponse::NotFound().finish());
     };
     let score = score.into();
 
-    let counts = database::achievement_scores::leaderboard_counts(None, None, &pool).await?;
+    let counts = database::achievement_scores::leaderboard_counts(game, None, None, &pool).await?;
     let count = counts.total();
     let database::achievement_scores::LeaderboardCounts {
         count_na,

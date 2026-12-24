@@ -1,19 +1,18 @@
-//! HSR profile responses combining showcase data, achievement ranking, and pull collections.
+//! Profile responses combining showcase data, achievement ranking, and pull collections.
 
 use actix_session::Session;
-use actix_web::{get, put, web, HttpResponse, Responder};
-use chrono::{DateTime, Utc};
+use actix_web::{routes, web, HttpResponse, Responder};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 use strum::IntoEnumIterator;
 use utoipa::OpenApi;
 
 use crate::{
-    api::{private, ApiResult, LanguageParams, Region},
-    database,
-    profiles::hsr,
-    Language,
+    api::{pages::PlayerPath, private, ApiResult, LanguageParams, Region},
+    database::{self, collections::Items},
+    enka::Game,
+    profiles, Language,
 };
 
 #[derive(OpenApi)]
@@ -32,15 +31,22 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 
 #[derive(Serialize)]
 struct Profile {
+    /// Missing for players without an achievement score, like all of ZZZ.
+    #[serde(flatten)]
+    ranks: Option<Ranks>,
+    region: Region,
+    updated_at: Value,
+    /// Named after the source that defined the format; the data usually comes from Enka.
+    mihomo: Value,
+    collection: Value,
+}
+
+#[derive(Serialize)]
+struct Ranks {
     rank_global: i64,
     rank_regional: i64,
     top_global: f64,
     top_regional: f64,
-    region: Region,
-    updated_at: DateTime<Utc>,
-    /// Named after the source that defined the format; the data usually comes from Enka.
-    mihomo: Value,
-    collection: Collection,
 }
 
 #[derive(Serialize)]
@@ -110,43 +116,33 @@ impl From<database::warps::DbLightConeCount> for LightCone {
     tag = "pages",
     get,
     path = "/api/pages/profiles/{uid}",
-    params(LanguageParams),
+    params(("uid" = i32, Path), LanguageParams),
     security(("api_key" = [])),
     responses(
         (status = 200, description = "Profile"),
     )
 )]
+#[routes]
 #[get("/api/pages/profiles/{uid}", guard = "private")]
-/// Returns the HSR profile after enforcing private-UID ownership.
-/// Missing showcase or achievement-score data uses the existing 500 response.
+#[get("/api/pages/{game:gi|zzz}/profiles/{uid}", guard = "private")]
+/// Returns the profile of a game’s player after enforcing private-UID ownership.
+/// Without showcase data only the collection is filled in; without pulls either, the response is
+/// a 500.
+///
+/// Other games: `/api/pages/{gi|zzz}/profiles/{uid}`.
 async fn get_profile(
     session: Session,
-    uid: web::Path<i32>,
-    language_params: web::Query<LanguageParams>,
+    path: web::Path<PlayerPath>,
+    params: web::Query<LanguageParams>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let uid = *uid;
+    let PlayerPath { game, uid } = *path;
 
-    let mut forbidden = database::connections::get_by_uid(uid, &pool)
-        .await?
-        .iter()
-        .any(|c| c.private);
-
-    if forbidden {
-        if let Ok(Some(username)) = session.get::<String>("username") {
-            if let Ok(connection) =
-                database::connections::get_by_uid_and_username(uid, &username, &pool).await
-            {
-                forbidden = !connection.verified;
-            }
-        }
-    }
-
-    if forbidden {
+    if is_forbidden(&session, game, uid, &pool).await? {
         return Ok(HttpResponse::Forbidden().finish());
     }
 
-    let Some(profile) = get_profile_json(false, uid, language_params.lang, &pool).await? else {
+    let Some(profile) = get_profile_json(game, false, uid, params.lang, &pool).await? else {
         return Ok(HttpResponse::InternalServerError().body("failed fetching profile data"));
     };
 
@@ -157,85 +153,165 @@ async fn get_profile(
     tag = "pages",
     put,
     path = "/api/pages/profiles/{uid}",
-    params(LanguageParams),
+    params(("uid" = i32, Path), LanguageParams),
     security(("api_key" = [])),
     responses(
         (status = 200, description = "Profile"),
     )
 )]
+#[routes]
 #[put("/api/pages/profiles/{uid}", guard = "private")]
+#[put("/api/pages/{game:gi|zzz}/profiles/{uid}", guard = "private")]
 /// Refreshes profile data after the route’s API-key and privacy checks.
-/// Missing profile/ranking data uses the existing 500 response.
+/// Missing profile data uses the existing 500 response.
+///
+/// Other games: `/api/pages/{gi|zzz}/profiles/{uid}`.
 async fn update_profile(
     session: Session,
-    uid: web::Path<i32>,
-    language_params: web::Query<LanguageParams>,
+    path: web::Path<PlayerPath>,
+    params: web::Query<LanguageParams>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let uid = *uid;
+    let PlayerPath { game, uid } = *path;
 
-    let mut forbidden = database::connections::get_by_uid(uid, &pool)
-        .await?
-        .iter()
-        .any(|c| c.private);
-
-    if forbidden {
-        if let Ok(Some(username)) = session.get::<String>("username") {
-            if let Ok(connection) =
-                database::connections::get_by_uid_and_username(uid, &username, &pool).await
-            {
-                forbidden = !connection.verified;
-            }
-        }
-    }
-
-    if forbidden {
+    if is_forbidden(&session, game, uid, &pool).await? {
         return Ok(HttpResponse::Forbidden().finish());
     }
 
-    let Some(profile) = get_profile_json(true, uid, language_params.lang, &pool).await? else {
+    let Some(profile) = get_profile_json(game, true, uid, params.lang, &pool).await? else {
         return Ok(HttpResponse::InternalServerError().body("failed fetching profile data"));
     };
 
     Ok(HttpResponse::Ok().json(profile))
 }
 
-/// Combines showcase data and achievement ranks with counts from every HSR pool.
+async fn is_forbidden(session: &Session, game: Game, uid: i32, pool: &PgPool) -> ApiResult<bool> {
+    macro_rules! connections {
+        ($($table:ident)::+) => {
+            database::$($table)::+::get_by_uid(uid, pool)
+                .await?
+                .into_iter()
+                .map(|c| (c.username, c.verified, c.private))
+                .collect()
+        };
+    }
+    let connections: Vec<(String, bool, bool)> = match game {
+        Game::Hsr => connections!(connections),
+        Game::Gi => connections!(gi::connections),
+        Game::Zzz => connections!(zzz::connections),
+    };
+    if !connections.iter().any(|(_, _, private)| *private) {
+        return Ok(false);
+    }
+    let user = session.get::<String>("username").ok().flatten();
+    Ok(!connections
+        .iter()
+        .any(|(username, verified, _)| *verified && user.as_ref() == Some(username)))
+}
+
+/// Combines showcase data and achievement ranks with counts from every pool of the game.
 /// The update flag forces the upstream refresh path; otherwise the profile
-/// cache policy applies. Returns None if profile or score data is missing, and
-/// propagates upstream/database errors. Collection totals include collab pulls.
+/// cache policy applies. A missing profile is replaced by [`unknown_player`] if there are
+/// pulls to show, except for updates, which have to report the failure by returning None.
+/// Propagates upstream/database errors. Collection totals include collab pulls.
 async fn get_profile_json(
+    game: Game,
     update: bool,
     uid: i32,
     lang: Language,
     pool: &PgPool,
 ) -> ApiResult<Option<Profile>> {
-    let Some(mihomo) = (if update {
-        hsr::refresh(uid, lang, pool).await?
+    let mihomo = profiles::get(game, uid, lang, update, pool).await?;
+    if mihomo.is_none() && update {
+        return Ok(None);
+    }
+    let collection = collection(game, uid, lang, pool).await?;
+    let mihomo = match mihomo {
+        Some(mihomo) => mihomo,
+        None if collection["total"] == 0 => return Ok(None),
+        None => unknown_player(game, uid, pool).await?,
+    };
+
+    let score = match game {
+        Game::Zzz => None,
+        _ => database::achievement_scores::get_by_uid(game, uid, pool).await?,
+    };
+    let mut profile = Profile {
+        ranks: None,
+        region: profiles::region_for_uid(uid),
+        updated_at: mihomo["updated_at"].clone(),
+        mihomo,
+        collection,
+    };
+    if let Some(score) = score {
+        let region = Some(score.region.as_str());
+        let count_global =
+            database::achievement_scores::count(game, None, None, pool).await? as f64;
+        let count_regional =
+            database::achievement_scores::count(game, region, None, pool).await? as f64;
+        profile.ranks = Some(Ranks {
+            rank_global: score.global_rank,
+            rank_regional: score.regional_rank,
+            top_global: score.global_rank as f64 / count_global,
+            top_regional: score.regional_rank as f64 / count_regional,
+        });
+        profile.region = score.region.parse()?;
+        profile.updated_at = json!(score.updated_at);
+    }
+
+    Ok(Some(profile))
+}
+
+/// Stands in for a profile that no source returned; `updated_at` is missing.
+async fn unknown_player(game: Game, uid: i32, pool: &PgPool) -> ApiResult<Value> {
+    let name = match game {
+        Game::Hsr => database::mihomo::get_one_by_uid(uid, pool)
+            .await?
+            .map(|player| player.name),
+        Game::Gi => database::gi::profiles::get_by_uid(uid, pool)
+            .await?
+            .map(|player| player.name),
+        Game::Zzz => database::zzz::uids::get_by_uid(uid, pool)
+            .await?
+            .map(|player| player.name),
+    };
+    let uid = uid.to_string();
+    let name = name.filter(|name| !name.is_empty());
+    Ok(json!({
+        "player": {
+            "nickname": name.as_ref().unwrap_or(&uid),
+            "uid": uid,
+            "avatar": {},
+            "space_info": {},
+        },
+        "characters": [],
+    }))
+}
+
+/// The items a player pulled. Weapons and W-Engines take the place of HSR's light cones, and
+/// Bangboos come after the W-Engines.
+async fn collection(game: Game, uid: i32, lang: Language, pool: &PgPool) -> ApiResult<Value> {
+    if game == Game::Hsr {
+        return hsr_collection(uid, lang, pool).await;
+    }
+    let count = |items| database::collections::get_by_uid(game, items, uid, lang, pool);
+    let characters = count(Items::Characters).await?;
+    let weapons = if game == Game::Gi {
+        count(Items::Weapons).await?
     } else {
-        hsr::get(uid, lang, pool).await?
-    }) else {
-        return Ok(None);
+        let mut items = count(Items::WEngines).await?;
+        items.extend(count(Items::Bangboos).await?);
+        items
     };
+    let total: i64 = characters
+        .iter()
+        .chain(&weapons)
+        .map(|item| item.count)
+        .sum();
+    Ok(json!({ "total": total, "characters": characters, "light_cones": weapons }))
+}
 
-    let Some(score_achievement) = database::achievement_scores::get_by_uid(uid, pool).await? else {
-        return Ok(None);
-    };
-
-    let rank_global = score_achievement.global_rank;
-    let rank_regional = score_achievement.regional_rank;
-
-    let count_global = database::achievement_scores::count(None, None, pool).await?;
-    let count_regional =
-        database::achievement_scores::count(Some(&score_achievement.region), None, pool).await?;
-
-    let top_global = rank_global as f64 / count_global as f64;
-    let top_regional = rank_regional as f64 / count_regional as f64;
-
-    let region = score_achievement.region.parse()?;
-
-    let updated_at = score_achievement.updated_at;
-
+async fn hsr_collection(uid: i32, lang: Language, pool: &PgPool) -> ApiResult<Value> {
     let character_counts = database::warps::get_characters_count_by_uid(uid, lang, pool).await?;
     let light_cones_counts = database::warps::get_light_cones_count_by_uid(uid, lang, pool).await?;
 
@@ -266,16 +342,5 @@ async fn get_profile_json(
         light_cones,
     };
 
-    let profile = Profile {
-        rank_global,
-        rank_regional,
-        top_global,
-        top_regional,
-        updated_at,
-        region,
-        mihomo,
-        collection,
-    };
-
-    Ok(Some(profile))
+    Ok(serde_json::to_value(collection)?)
 }

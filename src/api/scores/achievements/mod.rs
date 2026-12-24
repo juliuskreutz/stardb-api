@@ -9,6 +9,7 @@ use utoipa::{OpenApi, ToSchema};
 use crate::{
     api::{scores::ScoresParams, ApiResult, Region},
     database,
+    enka::Game,
 };
 
 #[derive(OpenApi)]
@@ -84,6 +85,7 @@ async fn get_scores_achievements(
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
     let db_scores = database::achievement_scores::get(
+        Game::Hsr,
         scores_params.region.map(|r| r.to_string()).as_deref(),
         scores_params.query.as_deref(),
         scores_params.limit,

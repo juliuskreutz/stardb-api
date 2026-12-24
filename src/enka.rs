@@ -1,5 +1,5 @@
 //! Shared Enka.Network client for every game: one User-Agent, one rate-limit cooldown,
-//! user requests ahead of background jobs, and a raw response cache for HSR profiles.
+//! user requests ahead of background jobs, and a raw response cache for profiles.
 //!
 //! Game modules under [`crate::profiles`] interpret the JSON; nothing here is game specific
 //! apart from [`Game`]. Adding a game means adding a variant.
@@ -46,14 +46,25 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("enka http client should build")
 });
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Game {
+    #[default]
     Hsr,
     Gi,
     Zzz,
 }
 
 impl Game {
+    /// Names the game in cache folders and in the Enka data repository.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Game::Hsr => "hsr",
+            Game::Gi => "gi",
+            Game::Zzz => "zzz",
+        }
+    }
+
     fn url(self, uid: i32, detail: Detail) -> String {
         let path = match self {
             Game::Hsr => "hsr/uid",
@@ -173,7 +184,7 @@ async fn wait_for_background_turn() {
     }
 }
 
-/// A raw HSR profile on disk. It is language independent, so one file serves every language.
+/// A raw profile on disk. It is language independent, so one file serves every language.
 #[derive(Serialize, Deserialize)]
 pub struct Cached {
     pub fetched_at: DateTime<Utc>,
@@ -194,17 +205,17 @@ impl Cached {
         (Utc::now() - self.fetched_at).num_seconds() < ttl
     }
 
-    pub fn load(uid: i32) -> Option<Self> {
-        read_cache(&cache_path(uid))
+    pub fn load(game: Game, uid: i32) -> Option<Self> {
+        read_cache(&cache_path(game, uid))
     }
 
-    pub fn save(&self, uid: i32) -> Result<()> {
-        write_cache(&cache_path(uid), self)
+    pub fn save(&self, game: Game, uid: i32) -> Result<()> {
+        write_cache(&cache_path(game, uid), self)
     }
 }
 
-fn cache_path(uid: i32) -> PathBuf {
-    PathBuf::from(format!("enka/hsr/{uid}.br"))
+fn cache_path(game: Game, uid: i32) -> PathBuf {
+    PathBuf::from(format!("enka/{}/{uid}.br", game.folder()))
 }
 
 /// Reads compressed JSON; an unreadable file is reported and treated as absent.

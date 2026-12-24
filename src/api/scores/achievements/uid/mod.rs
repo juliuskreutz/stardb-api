@@ -5,6 +5,7 @@ use utoipa::OpenApi;
 use crate::{
     api::{scores::achievements::ScoreAchievement, ApiResult, LanguageParams},
     database,
+    enka::Game,
     profiles::hsr,
 };
 
@@ -40,7 +41,8 @@ async fn get_score_achievement(
     uid: web::Path<i32>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
-    let Some(score) = database::achievement_scores::get_by_uid(*uid, &pool).await? else {
+    let Some(score) = database::achievement_scores::get_by_uid(Game::Hsr, *uid, &pool).await?
+    else {
         return Ok(HttpResponse::NotFound().finish());
     };
     let score: ScoreAchievement = score.into();
@@ -66,7 +68,8 @@ async fn put_score_achievement(
 ) -> ApiResult<impl Responder> {
     hsr::refresh(*uid, language_param.lang, &pool).await?;
 
-    let Some(score) = database::achievement_scores::get_by_uid(*uid, &pool).await? else {
+    let Some(score) = database::achievement_scores::get_by_uid(Game::Hsr, *uid, &pool).await?
+    else {
         return Ok(HttpResponse::NotFound().finish());
     };
     let score: ScoreAchievement = score.into();

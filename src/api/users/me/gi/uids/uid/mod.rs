@@ -63,7 +63,7 @@ async fn put_user_gi_uid(
         private: false,
     };
 
-    profiles::gi::ensure_row(*uid, &pool).await?;
+    profiles::gi::refresh_row(*uid, &pool).await?;
     database::gi::connections::set(&connection, &pool).await?;
 
     Ok(HttpResponse::Ok().finish())

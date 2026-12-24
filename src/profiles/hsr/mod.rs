@@ -10,17 +10,16 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::{
-    api::Region,
     database,
     enka::{self, Cached, Detail, EnkaError, Game, Priority},
     mihomo, Language,
 };
 
-use super::strip_tags;
+use super::{region_for_uid, strip_tags};
 use convert::{PlayerInfo, Showcase};
 
 /// Cached profiles older than this are refreshed when read.
-const MAX_CACHE_AGE_HOURS: i64 = 24;
+pub const MAX_CACHE_AGE_HOURS: i64 = 24;
 
 /// The player fields the leaderboard needs, whichever source they came from.
 pub struct Summary {
@@ -48,7 +47,7 @@ pub async fn get(uid: i32, language: Language, pool: &PgPool) -> Result<Option<V
 /// The newest saved profile and its time, whichever source it came from.
 async fn saved(uid: i32, language: Language) -> Option<(Value, DateTime<Utc>)> {
     let mihomo = mihomo::cached(uid, language).map(|mihomo| (mihomo.json, mihomo.updated_at));
-    if let Some(enka) = Cached::load(uid) {
+    if let Some(enka) = Cached::load(Game::Hsr, uid) {
         if mihomo
             .as_ref()
             .is_none_or(|(_, time)| *time < enka.fetched_at)
@@ -64,7 +63,7 @@ async fn saved(uid: i32, language: Language) -> Option<(Value, DateTime<Utc>)> {
 /// Fetches a new profile, updating the cache and the leaderboard row. Returns None when no
 /// source has one; only database errors propagate.
 pub async fn refresh(uid: i32, language: Language, pool: &PgPool) -> Result<Option<Value>> {
-    if let Some(cached) = Cached::load(uid).filter(Cached::within_ttl) {
+    if let Some(cached) = Cached::load(Game::Hsr, uid).filter(Cached::within_ttl) {
         if let Some(profile) = render_or_warn(uid, &cached, language).await {
             return Ok(Some(profile));
         }
@@ -107,7 +106,7 @@ async fn accept(uid: i32, data: Value, language: Language, pool: &PgPool) -> Res
     let summary = summarize(&showcase.detail_info).await;
     // Store the row first: a cached profile then always has one.
     store_summary(uid, summary, cached.fetched_at, pool).await?;
-    if let Err(e) = cached.save(uid) {
+    if let Err(e) = cached.save(Game::Hsr, uid) {
         warn!(uid, "could not cache enka profile: {e:#}");
     }
     Ok(render_or_warn(uid, &cached, language).await)
@@ -226,17 +225,6 @@ async fn store_summary(
         pool,
     )
     .await
-}
-
-/// Maps HSR's nine-digit UIDs to a region by first digit: 6 NA, 7 EU, 8 or 9 Asia, others CN.
-/// Other games number their regions differently.
-pub fn region_for_uid(uid: i32) -> Region {
-    match uid.to_string().chars().next() {
-        Some('6') => Region::Na,
-        Some('7') => Region::Eu,
-        Some('8' | '9') => Region::Asia,
-        _ => Region::Cn,
-    }
 }
 
 #[cfg(test)]

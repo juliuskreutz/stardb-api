@@ -1,6 +1,6 @@
 mod uid;
 
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{routes, web, HttpResponse, Responder};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -9,6 +9,7 @@ use utoipa::{IntoParams, OpenApi};
 use crate::{
     api::{private, ApiResult, Region},
     database,
+    enka::Game,
 };
 
 #[derive(OpenApi)]
@@ -52,6 +53,12 @@ struct Score {
     updated_at: DateTime<Utc>,
 }
 
+#[derive(Deserialize)]
+struct GamePath {
+    #[serde(default)]
+    game: Game,
+}
+
 #[derive(Deserialize, IntoParams)]
 struct LeaderboardParams {
     region: Option<Region>,
@@ -88,13 +95,19 @@ impl From<database::achievement_scores::DbScoreAchievement> for Score {
         (status = 200, description = "Leaderboard"),
     )
 )]
+#[routes]
 #[get("/api/pages/leaderboard", guard = "private")]
+#[get("/api/pages/{game:gi}/leaderboard", guard = "private")]
 /// Build the leaderboard page from ranked score rows and the matching profile count.
+///
+/// Genshin: `/api/pages/gi/leaderboard`.
 async fn get_leaderboard(
+    path: web::Path<GamePath>,
     leaderboard_params: web::Query<LeaderboardParams>,
     pool: web::Data<PgPool>,
 ) -> ApiResult<impl Responder> {
     let counts = database::achievement_scores::leaderboard_counts(
+        path.game,
         leaderboard_params.region.map(|r| r.to_string()).as_deref(),
         leaderboard_params.query.as_deref(),
         &pool,
@@ -110,6 +123,7 @@ async fn get_leaderboard(
     } = counts;
 
     let db_scores = database::achievement_scores::get(
+        path.game,
         leaderboard_params.region.map(|r| r.to_string()).as_deref(),
         leaderboard_params.query.as_deref(),
         leaderboard_params.limit,

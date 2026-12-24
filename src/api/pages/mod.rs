@@ -7,8 +7,9 @@ mod profiles;
 mod warp_tracker;
 mod zzz;
 
-use crate::app_config::AppConfig;
+use crate::{app_config::AppConfig, enka::Game};
 use actix_web::web;
+use serde::Deserialize;
 use sqlx::PgPool;
 use std::sync::Arc;
 use utoipa::OpenApi;
@@ -16,6 +17,14 @@ use utoipa::OpenApi;
 #[derive(OpenApi)]
 #[openapi(tags((name = "pages")))]
 struct ApiDoc;
+
+/// Addresses without a game are HSR's.
+#[derive(Deserialize)]
+struct PlayerPath {
+    #[serde(default)]
+    game: Game,
+    uid: i32,
+}
 
 /// Combines page-route definitions for the API documentation.
 pub fn openapi() -> utoipa::openapi::OpenApi {

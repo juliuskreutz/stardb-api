@@ -12,6 +12,7 @@ pub mod admins;
 pub mod banners;
 pub mod characters;
 pub mod characters_text;
+pub mod collections;
 pub mod connections;
 pub mod gi;
 pub mod light_cones;
